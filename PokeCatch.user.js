@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.2
+// @version      0.22.3
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -144,7 +144,7 @@ async function selectBoxMode(mode){
 }
 let importedLoan="";async function receiveBox(packet,inlineSimulation=false){
  const query=s=>document.querySelector(s);
- const count=()=>Number(query('#pc-box-heading')?.textContent.replace(/,/g,'').match(/(\d+)\s*只/)?.[1]||0);
+ const count=()=>Number(query('#pc-box-heading')?.textContent.replace(/,/g,'').match(/(\d+)\s*只/)?.[1]||boxCount());
  await openBoxPanel();
  const old=count();
  if(old&&!inlineSimulation&&!confirm('网站已有 '+old+' 只。将导入 '+packet.size+' 只，可能覆盖现有 BOX。继续吗？'))return '已取消，未导入';
@@ -796,13 +796,13 @@ if(location.origin===ORIGIN){
 function fullTeamBox(save){
  const box=[],seen=new Set();
  function add(mon){
-  if(!mon||typeof mon!=='object'||!(Number(mon.id)>0)||!(Number(mon.level)>0))return;
+  if(!mon||mon.borrowed||typeof mon!=='object'||!(Number(mon.id)>0)||!(Number(mon.level)>0))return;
   const key=mon.uid==null?mon:String(mon.uid);
   if(seen.has(key))return;
   seen.add(key);box.push(mon);
  }
  for(const mon of save.mons)add(mon);
- for(const slot of save.under?.slots||[])for(const m of slot?.mons||[])add(m?.mon??m);
+ for(const slot of save.under?.slots||[])for(const key of ['mons','team'])if(Array.isArray(slot?.[key]))for(const m of slot[key])add(m?.mon??m);
  for(const entry of save.pension?.mons||[])add(entry?.mon??entry);
  return box;
 }
@@ -923,17 +923,18 @@ function oneLoanBox(mons,save,loan){
 }
 function launchBox(mode='box_manager',cfg={},mons,loan){
  if(mode==='underground'&&!mons)return syncUnderground(cfg);
- if(mode==='box_manager'&&!mons&&document.querySelector('#screen-underground.active'))return syncUnderground(cfg);
- mons??=readSave().mons;
+ const save=readSave(),full=mode==='box_manager';
+ if(full){mons=fullTeamBox(save);loan=null}
+ mons??=save.mons;
  if(mode==='underground'){
   const ids=new Set(mons.map(m=>String(m.uid)));
   mons=readyList(readSave()).filter(m=>ids.has(String(m.uid)));
  }
  if(loan===undefined&&['underground','legend_capture','legend_elite','league_elite','mega_raid','box_manager','story_single'].includes(mode)&&GM_getValue('pca.askLoan',true))
    return chooseLoan(mode,m=>launchBox(mode,cfg,mons,m));
- mons=oneLoanBox(mons,readSave(),loan);
+ if(!full)mons=oneLoanBox(mons,save,loan);
  const data=exportBox(mons);
- if(loan)data.loan=species(loan.id).n+' Lv.'+loan.level+' 阶'+loan.rank+(loan.shiny?' ✨':'');if(data.size!==mons.length)return notice('名单含无效编号或等级，已中止发送，请核对游戏 BOX');data.bonuses=dexBonuses(readSave().dex);
+ if(loan)data.loan=species(loan.id).n+' Lv.'+loan.level+' 阶'+loan.rank+(loan.shiny?' ✨':'');if(data.size!==mons.length)return notice('名单含无效编号或等级，已中止发送，请核对游戏 BOX');data.bonuses=dexBonuses(save.dex);
  if(!data.size)return notice('没有可导出的宝可梦');
  const nonce=crypto.randomUUID();
  const url=SIM+'?pca='+nonce+(['underground','legend_capture'].includes(mode)?share('box_manager',{}):share(mode,cfg));const win=window.open(url,'_blank');
@@ -956,7 +957,7 @@ function launchBox(mode='box_manager',cfg={},mons,loan){
 }
 document.addEventListener('click',e=>{
  const btn=e.target.closest?.('[data-pca-box]');
- if(btn&&e.isTrusted){e.preventDefault();e.stopPropagation();launchBox(btn.dataset.pcaBox,{},btn.dataset.pcaBox==='box_manager'&&document.querySelector('#team-sets')?.getClientRects().length?fullTeamBox(readSave()):undefined)}
+ if(btn&&e.isTrusted){e.preventDefault();e.stopPropagation();launchBox(btn.dataset.pcaBox)}
 },true);
 
 queueMicrotask(()=>{
@@ -1392,7 +1393,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.2';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.3';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -1946,7 +1947,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.2 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.3 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2296,7 +2297,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.2 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.3 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3076,7 +3077,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.2 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.3 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3241,7 +3242,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.2";
+  const VERSION = "0.22.3";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
@@ -8697,7 +8698,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     panel.innerHTML = `
       <button type="button" class="pca-native-bar" data-act="collapse" aria-expanded="${!settings.collapsed}" aria-label="${t("expand")}"><span class="pca-native-brand">PokéCatch</span><span class="pca-native-item">${t("task")}<b data-status="mode">${t("idle")}</b></span><span class="pca-native-item pca-native-target">${t("target")}<b data-status="target">—</b></span><span class="pca-native-item pca-native-progress">${t("progress")}<b data-status="attempts">0</b></span><span class="pca-native-open">${t("expand")}</span></button>
       <div class="pca-modal"><button type="button" class="pca-modal-shade" data-act="collapse" aria-label="${t("collapse")}"></button><section class="pca-dialog" role="dialog" aria-modal="${!settings.floating}" aria-label="${t("assistant")}">
-      <div class="pca-head"><b>${t("assistant")}</b><select class="pca-select pca-lang" data-select-setting="language" aria-label="Language"><option value="auto" ${settings.language === "auto" ? "selected" : ""}>${t("auto")}</option><option value="zh" ${settings.language === "zh" ? "selected" : ""}>中文</option><option value="en" ${settings.language === "en" ? "selected" : ""}>English</option></select><span class="pca-ver">v${VERSION}</span><button type="button" class="pca-btn" data-pca-box="box_manager" title="发送图鉴编号、名称、等级、等阶、异色到 ranni0225 配队站">同步 BOX ↗</button><button type="button" class="pca-btn" data-pca-box="mega_raid">团战模拟 ↗</button><a class="pca-project-icon" href="${PROJECT_URL}" target="_blank" rel="noopener noreferrer" title="${t("author")}: stdAri · GitHub" aria-label="${t("author")}: stdAri · GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.24c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.78 1.2 1.78 1.2 1.04 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.29-5.27-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.97 10.97 0 0 1 5.75 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.71 5.39-5.29 5.68.42.36.79 1.06.79 2.14v3.18c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg></a><button class="pca-btn" data-act="float">${settings.floating ? t("dockWindow") : t("floatWindow")}</button><button class="pca-btn" data-act="collapse">${t("collapse")}</button></div>
+      <div class="pca-head"><b>${t("assistant")}</b><select class="pca-select pca-lang" data-select-setting="language" aria-label="Language"><option value="auto" ${settings.language === "auto" ? "selected" : ""}>${t("auto")}</option><option value="zh" ${settings.language === "zh" ? "selected" : ""}>中文</option><option value="en" ${settings.language === "en" ? "selected" : ""}>English</option></select><span class="pca-ver">v${VERSION}</span><button type="button" class="pca-btn" data-pca-box="box_manager" title="将自有仓库、地下探险、培育屋及今日已用的宝可梦和图鉴加成同步到 ranni0225 配队站，不含好友">全 BOX ↗</button><button type="button" class="pca-btn" data-pca-box="mega_raid">团战模拟 ↗</button><a class="pca-project-icon" href="${PROJECT_URL}" target="_blank" rel="noopener noreferrer" title="${t("author")}: stdAri · GitHub" aria-label="${t("author")}: stdAri · GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.24c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.78 1.2 1.78 1.2 1.04 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.29-5.27-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.97 10.97 0 0 1 5.75 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.71 5.39-5.29 5.68.42.36.79 1.06.79 2.14v3.18c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg></a><button class="pca-btn" data-act="float">${settings.floating ? t("dockWindow") : t("floatWindow")}</button><button class="pca-btn" data-act="collapse">${t("collapse")}</button></div>
       ${statusSummaryHtml()}<div class="pca-body">
         <div class="pca-tabs" role="tablist" aria-label="${t("assistant")}">
           ${[["push",t("pushTab")],["collect",t("collectTab")],["training",t("trainingTab")],["team",t("teamTab")],["berries",t("berriesTab")],["diagnostics",t("diagnosticsTab")]].map(([key,label]) => `<button class="pca-tab ${settings.activeTab === key ? "active" : ""}" type="button" role="tab" aria-selected="${settings.activeTab === key}" data-tab="${key}">${label}</button>`).join("")}
