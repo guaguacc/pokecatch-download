@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.21.1
+// @version      0.22.0
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -493,7 +493,7 @@ async function runEngine(p){
  if(events)Object.assign(cfg,p.event);
  else if(ug)Object.assign(cfg,{ugTheme:p.theme,ugStartFloor:p.floor,ugMaxFloor:1000,ugSubMode:'single'});
  else{
-  const fights=idx.legend_fights.filter(x=>+x.foe_id===target&&(!elite||x.elite_template));
+  const fights=idx.legend_fights.filter(x=>+x.foe_id===target&&(!p.event?.sweepZone||+x.zone_id===+p.event.sweepZone)&&(!elite||x.elite_template));
   if(fights.length!==1)throw Error('目标不唯一 '+fights.length);
   const key=fights[0].zone_id+':'+target;
   if(elite)Object.assign(cfg,{legendEliteKey:key,legendEliteTier:tier});else cfg.legendKey=key;
@@ -1392,7 +1392,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.21.1';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.0';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -1946,7 +1946,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.21.1 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.0 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2296,7 +2296,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.21.1 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.0 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3076,7 +3076,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.21.1 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.0 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3241,7 +3241,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.21.1";
+  const VERSION = "0.22.0";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
@@ -3584,6 +3584,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   }
 
   function diagnostic(phase, error, extra = {}) {
+    if(runtime.mode==="sweep")cancelSweep();
     let save = null;
     try { save = readSave(); } catch { /* ignore */ }
     runtime.error = {
@@ -6369,6 +6370,15 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     const slotOf = (uid) => dialog.querySelector(`#evt-team [data-uid="${CSS.escape(uid)}"]`);
     const cancelled = () => editing.taken || !mayEdit() || !dialog.classList.contains("open");
     try {
+      if(plan.independent?.startsWith('sweep:')){
+        const picker=multiPicker();
+        const safe=()=>!cancelled()&&nativeFixedEditor()===dialog;
+        if(picker.snap().some(k=>k.startsWith('loan:')))throw Error('目标有好友助力，已保留原队，请先手动解除借用');
+        await picker.applyKeys(desired,safe);
+        if(!safe())return false;
+        await waitFor(()=>JSON.stringify(savedUids())===team.signature,{label:'精英专属阵容保存'});
+        return safe();
+      }
       if (!grid || !search || !dialog.querySelector("[data-evt-close]")) throw new Error("专属队伍界面结构缺失");
       for (const uid of savedUids().filter((member) => !desired.includes(member))) {
         if (cancelled()) return;
@@ -8068,6 +8078,153 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     }
   }
 
+  // An explicit sweep is separate from the capture and prerequisite queues.
+  let sweep=null;
+  function sweepTier(s,id){
+    const e=s.elite?.[id];
+    return Number(e?.r ? e.r.t||0 : e?.t||0);
+  }
+  function sweepRunning(r){
+    return sweep===r && runtime.mode==='sweep' && !runtime.paused && !runtime.error;
+  }
+  function sweepMessage(r,msg){
+    if(sweep!==r)return;
+    const out=document.querySelector('#pca-sweep-status');
+    if(out)out.textContent='已模拟 '+r.scanned+' · 通关 '+r.won+' · 跳过 '+r.skipped+'\n'+msg;
+    log(msg);
+  }
+  function cancelSweep(){
+    const r=sweep;sweep=null;
+    if(r?.ui){r.ui.cleanup();r.ui.box.remove()}
+  }
+  function sweepPass(score){return Number.isFinite(score)&&score>=30&&score<=100}
+  function sweepReady(p){
+    const root=document.querySelector('#screen-map.active #map-root .lz-elite');
+    const go=root?.querySelector('.mp-go[data-zone="'+p.speciesId+'"][data-tier="'+p.eliteTier+'"]:enabled');
+    const foe=root?.querySelector('[data-lz-moves="'+p.speciesId+'"]')?.dataset.lzElite;
+    return go&&!go.closest('[hidden]')&&Number(foe)===p.foe ? go : null;
+  }
+  function sweepIdle(s){
+    const a=s.adv;
+    return !a.zone&&!a.league&&!a.tower&&!a.event&&!a.battle&&!a.pending;
+  }
+  function sweepInput(s,p){
+    const mons=fixedTeamCandidates(s,p.region),bonuses=dexBonuses(s.dex);
+    const data=exportBox(mons);
+    return {mons,bonuses,data,stamp:JSON.stringify([data.text,mons.map(m=>m.uid),bonuses])};
+  }
+  function sweepTeam(rows,mons){
+    if(!Array.isArray(rows)||rows.length!==6)return null;
+    const matched=matchPastedParty(rows,mons);
+    if(matched.some(x=>!x.mon||x.diff||x.mon.borrowed))return null;
+    const party=matched.map(x=>x.mon);
+    if(party.filter(m=>species(m.id)?.mega).length>1||
+      party.some((m,i)=>party.slice(0,i).some(n=>!fixedTeamCompatible(m,n,true))))return null;
+    return {mons:party,signature:JSON.stringify(party.map(m=>String(m.uid)))};
+  }
+  async function sweepNext(r){
+    const live=()=>sweepRunning(r);
+    const allowed=()=>live()&&sweepIdle(readSave())&&!runtime.manualFixedTeam;
+    if(!allowed())return;
+    await openChapterMap();
+    if(!allowed())return;
+    const map='#screen-map.active #map-root ';
+    const tabs=()=>Array.from(document.querySelectorAll(map+'.rg.open[data-rg]'));
+    if(!r.regions){
+      const s=readSave();
+      r.regions=[...new Set(tabs().map(x=>x.dataset.rg).filter(x=>regionInCollectionScope(s,x)))];
+      if(!r.regions.length)throw Error('找不到已解锁地区，请检查收集范围');
+    }
+    if(!r.queue.length){
+      const region=r.regions.shift();
+      if(!region){
+        sweepMessage(r,'本轮完成，点击精英扫荡可重新评估。');
+        stopMode();return;
+      }
+      const btn=tabs().find(x=>x.dataset.rg===region);
+      if(!btn)return;
+      await pacedClick(btn,'扫描精英地图',undefined,allowed);
+      if(!allowed())return;
+      const ids=[...document.querySelectorAll(map+'.mp-row.lz-done[data-ch^="Z"]:not(.lz-v5)')].map(row=>Number(row.dataset.ch.slice(1)));
+      r.queue=[...new Set(ids)].filter(id=>Number.isInteger(id)&&id>0).map(speciesId=>({speciesId,region}));
+      sweepMessage(r,region+' · 待核对 '+r.queue.length+' 个精英入口');
+      return;
+    }
+    const item=r.queue[0],id=item.speciesId;
+    const p={...item,eliteTier:sweepTier(readSave(),id)+1,zone:legendaryName(id),level:100};
+    const skip=msg=>{if(live()){r.queue.shift();r.skipped++;sweepMessage(r,(p.label||p.zone)+' · '+msg)}};
+    if(!(p.eliteTier>=1&&p.eliteTier<=5))return skip('已完成');
+    if(!await openFixedTeamLocation(p,allowed)||!allowed())return skip('入口未开放');
+    const foe=Number(document.querySelector(map+'.lz-elite [data-lz-moves="'+id+'"]')?.dataset.lzElite);
+    p.foe=foe;p.independent='sweep:'+id+':'+p.eliteTier;
+    p.label=legendaryName(foe||id)+' · 精英 '+p.eliteTier;
+    if(!foe||!sweepReady(p))return skip('当前不可挑战');
+    runtime.targetPlan=p;runtime.target=p.independent;
+    const save=readSave(),input=sweepInput(save,p);
+    if(input.mons.length<6)return skip('可用队员不足 6 只');
+    if(!input.bonuses||input.data.size!==input.mons.length)throw Error('BOX 或图鉴加成不完整');
+    const prev=fixedTeamSignature(save,p);
+    const unchanged=()=>allowed()&&sweepTier(readSave(),id)+1===p.eliteTier;
+    if(!multiSheet||!multiPicker)throw Error('配队功能尚未就绪');
+    if(!r.ui){r.ui=multiSheet();r.ui.box.close();r.ui.box.hidden=true}
+    const ui=r.ui;
+    ui.msg.textContent=p.label;
+    sweepMessage(r,p.label+' · 正在用自有 BOX 模拟');
+    let result;
+    try{
+      const {text,size}=input.data;
+      const reply=await ui.run({text,engineJobs:[{size,...boxDelta(text,text)}],mode:'legend_elite',target:foe,
+        cfg:{legendEliteTier:p.eliteTier,legendEliteKey:id+':'+foe,sweepZone:id},bonuses:input.bonuses});
+      result=reply.batch?.[0];
+    }catch(e){
+      if(!live())return;
+      ui.cleanup();ui.box.remove();r.ui=null;
+      if(/目标不唯一|legendEliteKey|队员信息不完整/.test(e.message))return skip('模拟器暂不支持此目标');
+      throw e;
+    }
+    if(!live()||!unchanged())return;
+    r.scanned++;
+    if(!sweepPass(result?.score))return skip(Number.isFinite(result?.score)?result.score+'% 未达 30%':'未得到有效胜率');
+    const team=sweepTeam(result.rows,input.mons);
+    if(!team)return skip('无法匹配合法阵容');
+    const current=()=>unchanged()&&!!sweepReady(p)&&sweepInput(readSave(),p).stamp===input.stamp;
+    if(!current()||fixedTeamSignature(readSave(),p)!==prev)return skip('目标或仓库发生变化');
+    p.label+=' · '+result.score+'%';
+    sweepMessage(r,p.label+' · 应用模拟阵容');
+    if(!await configureFixedTeam(p,team,{allowed:()=>unchanged()&&!!sweepReady(p),mayEdit:unchanged})){
+      if(live())throw Error('未能完成配队，请核对专属阵容后重新启动');
+      return;
+    }
+    const go=sweepReady(p);
+    const valid=()=>current()&&sweepReady(p)===go&&fixedTeamSignature(readSave(),p)===team.signature;
+    if(!go||!valid())return skip('开战前核对未通过');
+    showFixedTeam(readSave(),p,'模拟 '+result.runs+' 场 · '+result.score+'%',team);
+    if(!await pacedClick(go,p.label,undefined,valid))return skip('目标已变动');
+    if(!live())return;
+    r.active={p,team,at:Date.now()};
+    sweepMessage(r,p.label+' · 挑战中');
+  }
+  async function sweepTick(s){
+    const r=sweep;if(!r||!sweepRunning(r))return;
+    if(r.active){
+      const {p,team,at}=r.active;
+      if(sweepTier(s,p.speciesId)>=p.eliteTier){
+        r.won++;r.active=null;r.queue.shift();
+        if(p.eliteTier<5)r.queue.push({speciesId:p.speciesId,region:p.region});
+        sweepMessage(r,p.label+' · 已通关');return;
+      }
+      if(independentInside(s,p)){
+        runtime.attempts=Number(s.adv.zone.tries||1);
+        if(fixedTeamSignature(s,p)!==team.signature)throw Error('专属队伍已变动，停止后续扫荡');
+        return;
+      }
+      if(Date.now()-at<9000)return;
+      throw Error('已离开目标或未能确认进入，停止后续扫荡');
+    }
+    if(!sweepIdle(s))return;
+    await exclusive('精英扫荡',()=>sweepNext(r));
+  }
+
   async function tick() {
     if (runtime.busy) {
       try { await captureDebugState(readSave()); } catch (error) { log(`调试状态采集失败：${error.message}`, "error"); }
@@ -8087,7 +8244,8 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
         renderStatus();
         return;
       }
-      if (!settings.prioritizeDailyRaid) runtime.dailyRaidActiveRegion = null;
+      if(runtime.mode==="sweep"){await sweepTick(save);renderStatus();return}
+    if (!settings.prioritizeDailyRaid) runtime.dailyRaidActiveRegion = null;
       const fixedZone = save.adv.zone && DATA.specialZones.some((zone) => zone.id === Number(save.adv.zone.id));
       if (fixedZone && document.querySelector("#screen-map.active")) {
         renderStatus();
@@ -8133,6 +8291,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   }
 
   function startMode(mode) {
+    if(runtime.busy)return notice("当前任务处理中，请先停止并等待结束");
     const compatibility = validateCompatibility();
     if (!compatibility.ok) {
       diagnostic("兼容性检查", new Error(`缺少页面节点：${compatibility.missing.join(", ")}`));
@@ -8140,6 +8299,17 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     }
     if (!compatibility.verified) {
       log(`游戏版本${compatibility.build}尚未验证；关键页面结构正常，继续运行并保留结构安全检查`);
+    }
+    if(mode==='sweep'){
+      const a=readSave().adv;
+      if(a.zone||a.league||a.tower||a.event||nativeFixedEditor())return notice('请退出当前特殊战斗或配队窗口，回到普通章节启动精英扫荡');
+    }
+    if(mode==='sweep'&&!window.confirm('启动精英扫荡（胜率 ≥ 30%）？\n\n本轮会自动将自有候选宝可梦的编号、名称、等级、阶级、异色、口味、地区图鉴加成及目标首领、阶数和模拟设置传给配队站 https://ranni0225.github.io/some-random-bugs/ 进行模拟。\n\n达标后将自动替换该首领的专属阵容并挑战，失败由游戏自动重试。停止助手后，已开始的战斗需手动退出。取消则不启动、不传输。'))return;
+    cancelSweep();runtime.independentRun=null;
+    if(mode==='sweep'){
+      sweep={regions:null,queue:[],active:null,scanned:0,won:0,skipped:0};
+      runtime.dailyRaidActiveRegion=null;
+      sweepMessage(sweep,'等待普通战斗结束，准备扫描地图');
     }
     runtime.mode = mode;
     runtime.specialFight = null;
@@ -8160,7 +8330,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     const labels = {
       push: "推图模式",
       collect: "普通图鉴收集",
-      roaming: "神兽收集",
+      sweep: "精英扫荡", roaming: "神兽收集",
       combined: "普通图鉴与神兽协同收集",
     };
     log(`${labels[mode] || mode}已启动`);
@@ -8169,12 +8339,14 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
 
   function pauseMode() {
     if (runtime.mode === "idle") return;
+    if(sweep&&runtime.busy&&!runtime.paused){stopMode();return notice('已取消扫荡，原生战斗需在游戏内退出')}
     runtime.paused = !runtime.paused;
     log(runtime.paused ? "任务已暂停" : "任务已继续");
     renderStatus();
   }
 
   function stopMode() {
+    cancelSweep();
     runtime.mode = "idle";
     runtime.specialFight = null;
     runtime.manualFixedTeam = null;
@@ -8477,7 +8649,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
         </div>
         <div class="pca-tabpanel ${settings.activeTab === "collect" ? "active" : ""}" role="tabpanel" data-tabpanel="collect">
           <div class="pca-card"><h4>${t("selectCollection")}</h4>
-            <div class="pca-task-grid"><button class="pca-btn primary pca-task-btn" data-act="collect">${t("dexCollection")}</button><button class="pca-btn primary pca-task-btn" data-act="roaming">${t("roamOnly")}</button><button class="pca-btn primary pca-task-btn" data-act="combined">${t("combined")}</button></div>
+            <div class="pca-task-grid"><button class="pca-btn primary pca-task-btn" data-act="sweep">精英扫荡 · 胜率 ≥ 30%</button><div class="pca-note" style="white-space:pre-line" id="pca-sweep-status">按收集范围模拟自有 BOX，自动替换专属队伍。只推进 I–V 阶，失败由游戏自动重试。停止助手后请手动退出当前战斗。</div><button class="pca-btn primary pca-task-btn" data-act="collect">${t("dexCollection")}</button><button class="pca-btn primary pca-task-btn" data-act="roaming">${t("roamOnly")}</button><button class="pca-btn primary pca-task-btn" data-act="combined">${t("combined")}</button></div>
             <div class="pca-row pca-controls"><button class="pca-btn" data-act="pause">${t("pauseResume")}</button><button class="pca-btn danger" data-act="stop">${t("stop")}</button></div>
             <div class="pca-note">${t("collectionNote")}</div>
           </div>
@@ -8592,6 +8764,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
         if (!settings.floating) applyDockPosition(panel);
         applyFloatPosition(panel);
       } else if (action === "push") startMode("push");
+      else if (action === "sweep") startMode("sweep");
       else if (action === "collect") startMode("collect");
       else if (action === "roaming") startMode("roaming");
       else if (action === "combined") startMode("combined");
@@ -8921,7 +9094,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
     const modeLabel = {
       push: t("pushTab"),
       collect: t("dexCollection"),
-      roaming: t("roamOnly"),
+      sweep: "精英扫荡", roaming: t("roamOnly"),
       combined: t("combined"),
       idle: t("idle"),
     }[runtime.mode] || t("idle");
