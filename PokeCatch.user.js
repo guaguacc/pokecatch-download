@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.8
+// @version      0.22.9
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -533,64 +533,121 @@ function startSiteTab(nonce){
  webChild(nonce,channel,owner)
 }
 
-function loadedEngineAssets(){
- const found={};
- const root=new URL('.',SIM);
- for(const item of performance.getEntriesByType('resource')){
-  if(!['script','link','fetch','xmlhttprequest'].includes(item.initiatorType)||item.responseStatus>=400)continue;
-  const u=new URL(item.name);
-  if(u.origin!==root.origin||!u.pathname.startsWith(root.pathname))continue;
-  const name=u.pathname.split('/').pop();
-  const match=name.match(/^(game_data_web|reachability_battles|pokecatch_engine|custom_box|custom_engine|modes|utils|reachability|worker_pool)(?:[.-][a-zA-Z0-9_-]{6,})?\.(json|wasm|js)$/);
-  if(!match)continue;
-  const [,key,ext]=match;
-  if(ext==='js'&&!['script','link'].includes(item.initiatorType))continue;
+async function loadedEngineAssets(refresh=false){
+ if(document.readyState==='loading')await new Promise(r=>{
+  document.addEventListener('DOMContentLoaded',()=>r(),{once:true});setTimeout(r,6000)
+ });
+ const root=new URL('.',SIM),found={},scripts=new Set(),data=new Set(),wasm=new Set();
+ const api={custom_box:'parseUserscriptBoxMarkdown',custom_engine:'autoBuildTeamFromBox',modes:'getDefaultModeConfig',utils:'indexGameData',reachability:'hydrateReachabilityIndex',worker_pool:'EngineWorkerPool'};
+ const keys=[...Object.keys(api),'game_data_web','reachability_battles','pokecatch_engine'];
+ function record(path,parent=SIM){
+  let u;try{u=new URL(path,parent)}catch{return}
+  if(u.origin!==root.origin||!u.pathname.startsWith(root.pathname)||u.username||u.password)return;
+  const name=u.pathname.split('/').pop(),ext=name.split('.').pop().toLowerCase();
+  if(!['js','mjs','json','wasm'].includes(ext))return;
   const dir=ext==='json'?'data':ext==='wasm'?'wasm':'js';
-  found[dir+'/'+key+'.'+ext]=u.href
+  const stem=name.slice(0,-ext.length-1).toLowerCase().replace(/[-_\.]/g,'');
+  for(const k of keys){
+   const want=api[k]?'js':k==='pokecatch_engine'?'wasm':'data';
+   if(dir===want&&new RegExp('^(?:[a-z0-9]{6,24})?'+k.replaceAll('_','')+'(?:[a-z0-9]{6,32})?$').test(stem))
+    found[dir+'/'+k+'.'+(dir==='js'?'js':ext)]=u.href
+  }
+  if(dir==='js'&&!/^(?:app|index|main|worker)(?:[.-]|$)/i.test(name))scripts.add(u.href);
+  if(dir==='data')data.add(u.href);
+  if(dir==='wasm')wasm.add(u.href)
+ }
+ const scan=()=>{for(const r of performance.getEntriesByType('resource')){
+  if(r.responseStatus>=400||!['script','link','fetch','xmlhttprequest','other'].includes(r.initiatorType))continue;
+  if(/\.m?js(?:\?|$)/i.test(r.name)&&!['script','link'].includes(r.initiatorType))continue;
+  record(r.name)
+ }};
+ scan();
+ if(Object.keys(found).length<9){await new Promise(r=>setTimeout(r,refresh?1200:450));scan()}
+ const read=async u=>{
+  const r=await fetch(u,{mode:'same-origin',redirect:'error',cache:refresh?'reload':'default',signal:AbortSignal.timeout(5000)});
+  if(!r.ok||/html/i.test(r.headers.get('content-type')||''))throw Error('HTTP '+r.status);
+  return r
+ };
+ if(Object.keys(found).length<9){
+  const main=[...document.scripts].find(s=>s.src&&s.src.startsWith(root.href)&&/\/(?:app|index|main)[.-]/i.test(new URL(s.src).pathname));
+  if(main)try{
+   const src=await (await read(main.src)).text();
+   for(const m of src.matchAll(/(?:from\s*|import\s*\(?\s*)["']([./][^"'\s]+\.m?js(?:\?[^"'\s]*)?)["']/g))record(m[1],main.src);
+   for(const m of src.matchAll(/["']((?:\.\/|\/)?[\w./-]+\.(?:json|wasm)(?:\?[^"'\s]*)?)["']/g))record(m[1])
+  }catch{}
+  scan();
+  const missing=Object.keys(api).filter(k=>!found['js/'+k+'.js']);
+  if(missing.length)await Promise.allSettled([...scripts].filter(u=>!Object.values(found).includes(u)).slice(0,36).map(async u=>{
+   const src=await (await read(u)).text();
+   for(const k of missing)if(new RegExp('export\\s+(?:(?:async\\s+)?(?:function|class|const)\\s+|\\{[^}]*\\b)'+api[k]+'\\b').test(src))found['js/'+k+'.js']=u
+  }));
+  if(!found['data/game_data_web.json']||!found['data/reachability_battles.json'])await Promise.allSettled([...data].filter(u=>!Object.values(found).includes(u)).slice(0,8).map(async u=>{
+   const j=await (await read(u)).json();
+   if(j.pokemon&&j.moves&&j.type_chart)found['data/game_data_web.json']=u;
+   if(j.battle_rows&&Array.isArray(j.legend_fights))found['data/reachability_battles.json']=u
+  }));
+  scan();
+  if(wasm.size===1)found['wasm/pokecatch_engine.wasm']=[...wasm][0]
  }
  return found
 }
-async function backupAssets(read){
- const hashes={"js/custom_box.js":"0ad9fcb0942ceba9f18df2233ec0a90bd533934de1b9fa38aca573d3f893e1c7","js/custom_engine.js":"86458285fe7cc88cb9a44c56e84af10c4f5fd41a211d35554ce0ede06c93e1fd","js/modes.js":"082fef9549e4021e8ab4c13fbb185c16fa3df89aab03f6526b00e4cb3a2c7db8","js/mon_filter.js":"3a47dc9580be345405b1b697a43bb642f588de56efe1e6af6bd76c9e6bdf568b","js/reachability.js":"09e7664d2e43c83f0b376f051f606d73c8da9f5ffe177501771dd4026279ebfc","js/time_env.js":"8535a20215f236b311904472c26017ec4f7e79c03622b41ca1625f2cfc211cb7","js/utils.js":"cd4ab5c708c8b61b993a8e453690452a004d0e0b76e357e72aa7d0c6a54425f3","js/worker.js":"2b5c474a348e4b273acd861faad4796d205752017d5828de01f8cda4c5cb7bcd","js/worker_pool.js":"e04ebe5964c7a695de38c791a379eb429f60887e9c8e919da71402145d69cb5e","wasm/pokecatch_engine.js":"30a7f05bd5f9459df84a78fb0507219a8676a5fbb13cdb6b889dcdff518f00f6","wasm/pokecatch_engine.wasm":"0554b9196d2c3b05e79415b12bc6f88be00901a2486f22460b190af675670c17","data/game_data_web.json":"fb563228f4d3d1dc3fad7f069d48bbde1bbd52e268db31bcbf6b2dba271c7704","data/reachability_battles.json":"6624a26571bd2975b132d30be4b7a91c9861095be8480c5d26bc1d5725d1e670"};
- const buffers={};
- await Promise.all(Object.keys(hashes).map(async path=>{
-  const b=await read(path);
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
-  if(digest!==hashes[path])throw Error('备用文件不匹配 '+path);
-  buffers[path]=b
- }));
- return buffers
-}
-function engineURLs(buffers){
- const urls={};
- function make(path){
-  if(urls[path])return urls[path];
-  let body=buffers[path],type='application/octet-stream';
-  if(!body)throw Error('缺少备用文件 '+path);
-  if(path.endsWith('.js')){
-   type='text/javascript';
-   body=new TextDecoder().decode(body).replace(/"(\.\.?\/[^"?]+\.js)\?v=fbae876c0d"/g,(_,file)=>JSON.stringify(make(new URL(file,'https://local.invalid/'+path).pathname.slice(1))));
-  }
-  return urls[path]=URL.createObjectURL(new Blob([body],{type}))
- }
- for(const path of Object.keys(buffers))make(path);
- return urls
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 async function runEngine(p){
  const {base,v,mode,target,tier,prefs,bonuses,jobs,width}=p;
- const asset=f=>p.urls?.[f]||p.loaded?.[f]||new URL(f+'?v='+v,base).href;
+ const asset=f=>p.loaded?.[f]||new URL(f+(v?'?v='+v:''),base).href;
  const plain=f=>new URL(f,base).href;
  const moduleFor=async f=>{
   try{return await import(asset(f))}catch(e){
-   if(p.urls)throw e;
+   if(p.loaded?.[f])throw Error('引擎资源加载失败 '+f+' · '+e.message);
    try{return await import(plain(f))}catch{throw Error('引擎资源加载失败 '+f+' · '+v)}
   }
  };
  const bytes=async f=>{
   let reason='';
-  for(const u of p.urls?[asset(f)]:[asset(f),plain(f)]){
+  for(const u of new Set(p.loaded?.[f]?[asset(f)]:[asset(f),plain(f)])){
    try{
-    const r=await fetch(u,{signal:AbortSignal.timeout(12000)});
+    const r=await fetch(u,{mode:'same-origin',cache:p.reconnect?'reload':'default',signal:AbortSignal.timeout(12000)});
     if(!r.ok||/text\/html/i.test(r.headers.get('content-type')||'')){reason='HTTP '+r.status;continue}
     return await r.arrayBuffer()
    }catch(e){reason=e.message}
@@ -665,9 +722,9 @@ function siteVersion(doc,base){
  }
  return null
 }
-function directService(progress,local=null){
- let urls=null;
- function dispose(){clear();if(urls)Object.values(urls).forEach(u=>URL.revokeObjectURL(u));urls=null}
+function directService(progress){
+ const dispose=()=>clear();
+
  let worker,url;
  function clear(){
   worker?.terminate();worker=null;
@@ -676,9 +733,9 @@ function directService(progress,local=null){
  window.addEventListener('pagehide',dispose,{once:true});
  const calculate=async p=>{
 
-  if(!local&&location.origin!==ORIGIN)throw Error('配队站域名不匹配');
-  if(local&&!urls)urls=engineURLs(local);
-  const v=urls?"fbae876c0d":await webWait(()=>siteVersion(document,SIM),'未识别到网站引擎版本，请刷新配队站',8000);
+  if(location.origin!==ORIGIN)throw Error('配队站域名不匹配');
+  const loaded=worker?{}:await loadedEngineAssets(!!p.reconnect);
+  const v=siteVersion(document,SIM)||'';
   const jobs=p.engineJobs.map(j=>({...j,text:expandBox(p.text,j)}));
   if(p.serial)clear();
   const width=p.serial?1:Math.max(1,Math.min(6,Math.floor((navigator.hardwareConcurrency||4)*.65)));
@@ -696,25 +753,28 @@ function directService(progress,local=null){
     worker.onmessageerror=()=>end('引擎通信失败');
     worker.onmessage=e=>end(e.data.error,e.data.out);
     const {cfg,mode,target,bonuses,prefs}=p;
-    try{worker.postMessage({urls,loaded:urls?null:loadedEngineAssets(),base:SIM,v,width,mode,target,event:cfg,tier:cfg.shinyLegend?6:+cfg.legendEliteTier,theme:cfg.ugTheme,floor:cfg.ugStartFloor,bonuses,prefs,jobs})}catch(e){end(e.message)}
+    try{worker.postMessage({loaded,reconnect:!!p.reconnect,base:SIM,v,width,mode,target,event:cfg,tier:cfg.shinyLegend?6:+cfg.legendEliteTier,theme:cfg.ugTheme,floor:cfg.ugStartFloor,bonuses,prefs,jobs})}catch(e){end(e.message)}
    });
    if(batch?.length!==jobs.length||batch.some(r=>!r.head||!Array.isArray(r.rows)||!Number.isFinite(r.score)))throw Error('网站返回不完整');
-   if(urls)for(const x of batch)x.summary='备用引擎 fbae876c0d · '+x.summary;
-   return {batch,syncState:(urls?'备用引擎 fbae876c0d ':'网站引擎 ')+jobs.length+' 组'}
+
+   return {batch,syncState:'网站引擎 '+jobs.length+' 组'}
   }catch(e){
    clear();
-   if(!urls&&!p.backupTried&&/引擎资源加载失败|dynamically imported module|failed to fetch/i.test(e.message)){
-    progress('在线资源不可用，核对浏览器缓存…');
-    let buffers;
-    try{
-     buffers=await backupAssets(async path=>{
-      const r=await fetch(new URL(path+'?v=fbae876c0d',SIM),{cache:'force-cache',signal:AbortSignal.timeout(9000)});
-      if(!r.ok)throw Error(path);return r.arrayBuffer()
-     })
-    }catch{throw Error(e.message+' · 可在游戏模拟窗口载入备用引擎')}
-    urls=engineURLs(buffers);
-    return calculate({...p,backupTried:true})
+   if(!p.reconnect&&/引擎资源加载失败|dynamically imported module|failed to fetch/i.test(e.message)){
+    progress('正在重新连接配队站，检查当前页面资源…');
+    return calculate({...p,reconnect:true})
    }
+
+
+
+
+
+
+
+
+
+
+
    throw e
   }
  }
@@ -1574,7 +1634,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.8';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.9';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -1909,73 +1969,75 @@ function mountPastedParty(){
   box.innerHTML='<b>网站模拟 · 后台标签页</b><pre style="white-space:pre-wrap;max-width:660px;max-height:46vh;overflow:auto" aria-live="polite"></pre><button class="pca-in-btn" hidden>已在配队站确认目标，继续</button> <button class="pca-in-btn">停止并关闭</button>';
   document.body.append(box);box.showModal();
   const [ok,stop]=box.querySelectorAll('button'),msg=box.querySelector('pre');
-  let localEngine=null,resumeEngine=null;
-  function localReady(buffers){
-   if(done||signal.aborted)return;
-   if(!localEngine)localEngine=directService(status,buffers);
-   if(resumeEngine){const resolve=resumeEngine;resumeEngine=null;resolve()}
-  }
   async function engineRun(p){
-   if(!localEngine){
-    const cached=GM_getValue('pca.engine.fbae876c0d','');
-    if(cached){
-     const pack=JSON.parse(cached);
-     localReady(await backupAssets(path=>Uint8Array.from(atob(pack[path]),c=>c.charCodeAt(0)).buffer))
-    }
-   }
-   checkAbort(signal);
-   if(!localEngine){
-    try{
-     await connect();checkAbort(signal);
-     return await sendRun(p,true)
-    }catch(err){
-     checkAbort(signal);
-     if(!/引擎资源加载失败|dynamically imported module|备用引擎|配队站未响应|未识别到网站引擎版本|Failed to fetch/i.test(err.message))throw err;
-     disconnect();
-     if(!localEngine){
-      if(box.hidden||!box.open)throw Error('引擎资源不可用，请在收集页「模拟引擎」载入本地备份后重试');
-      status('在线资源不可用：'+err.message+'\n点击「载入备用引擎」，选择包含 js、data、wasm 的 current 文件夹。\n本地校验成功后继续本次模拟，旧版数据可能与当前游戏不同。');
-      await new Promise((resolve,reject)=>{
-       const abort=()=>{resumeEngine=null;reject(stopped())};
-       resumeEngine=()=>{signal.removeEventListener('abort',abort);resolve()};
-       signal.addEventListener('abort',abort,{once:true})
-      })
-     }
-    }finally{base=''}
-   }
-   checkAbort(signal);
-   const result=await localEngine({...p,prefs});
-   stats.push(result.syncState);checkAbort(signal);return result
+   try{await connect();checkAbort(signal);return await sendRun(p,true)}finally{base=''}
   }
-  const offline=document.createElement('button'),folder=document.createElement('input');
-  offline.type='button';offline.className='pca-in-btn';offline.textContent='载入备用引擎';folder.type='file';folder.setAttribute('webkitdirectory','');folder.hidden=true;
-  stop.after(offline,folder);
-  if(GM_getValue('pca.engine.fbae876c0d',''))offline.textContent='恢复在线引擎';
-  offline.onclick=()=>{
-   if(GM_getValue('pca.engine.fbae876c0d','')){
-    GM_deleteValue('pca.engine.fbae876c0d');offline.textContent='载入备用引擎';msg.textContent='已恢复在线引擎，请重新模拟'
-   }else{folder.value='';folder.click()}
-  };
-  folder.onchange=async()=>{
-   if(!folder.files.length)return;
-   try{
-    const files=new Map(Array.from(folder.files,f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
-    const buffers=await backupAssets(path=>{
-     if(!files.has(path))throw Error('请选择包含 js、data、wasm 的 current 文件夹');
-     return files.get(path).arrayBuffer()
-    });
-    const pack={};
-    for(const [path,b] of Object.entries(buffers)){
-     const bytes=new Uint8Array(b);let str='';
-     for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384));
-     pack[path]=btoa(str)
-    }
-    GM_setValue('pca.engine.fbae876c0d',JSON.stringify(pack));
-    offline.textContent='恢复在线引擎';
-    msg.textContent=resumeEngine?'已核对 13 个文件，继续模拟…':'备用引擎已保存。后续模拟使用本地旧版数据。';
-    localReady(buffers);
-   }catch(e){msg.textContent=e.message}
-  };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   let tab,channel,base='',done=false,ready=false,active=null,timer,phase='',stage='',request=0;
   function status(s){stage=s;msg.textContent=phase+'\n'+s}
   function end(err,value){
@@ -1991,7 +2053,7 @@ function mountPastedParty(){
   }
   function cleanup(keep=false){
    if(done)return;done=true;
-   localEngine?.dispose();
+
    end(stopped());disconnect();clearInterval(watch);
    window.removeEventListener('pagehide',stopAll);
    if(!keep)controller.abort();
@@ -2206,7 +2268,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.8 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.9 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2374,7 +2436,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify([!!GM_getValue("pca.engine.fbae876c0d",""),mode,cfg,target,bonuses,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.9",mode,cfg,target,bonuses,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2402,7 +2464,7 @@ function mountPastedParty(){
      if(hit)ui.stats.push('缓存命中 · '+Math.floor((now-hit.at)/1000)+' 秒前');
      if(!check()||ui.closed())throw Error('队伍已变化');
      if(r.batch?.length!==jobs.length||r.batch.some(x=>x.rows.length!==cap||x.head!==r.batch[0].head||head&&x.head!==head))throw Error('目标或队伍人数不符');
-     if(!hit&&key.length<600000&&!r.batch.some(x=>x.summary?.includes('备用引擎'))){
+     if(!hit&&key.length<600000){
       if(recentDirect.size>=8)recentDirect.delete(recentDirect.keys().next().value);
       recentDirect.set(key,{at:Date.now(),result:structuredClone(r)})
      }
@@ -2578,7 +2640,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.8 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.9 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3358,7 +3420,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.8 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.9 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3523,7 +3585,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.8";
+  const VERSION = "0.22.9";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
@@ -8992,7 +9054,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
         </div>
         <div class="pca-tabpanel ${settings.activeTab === "collect" ? "active" : ""}" role="tabpanel" data-tabpanel="collect">
           <div class="pca-card"><h4>${t("selectCollection")}</h4>
-            <div class="pca-task-grid"><button class="pca-btn" data-act="engine-options">模拟引擎 · 在线 / 备用</button><button class="pca-btn primary pca-task-btn" data-act="sweep">精英扫荡 · 生成清单</button><div class="pca-note" style="white-space:pre-line" id="pca-sweep-status">按收集范围模拟自有队伍，列出胜率 ≥ 30% 的精英。不使用好友助力。</div><div id="pca-sweep-list" style="grid-column:1/-1;white-space:pre-line;max-height:220px;overflow:auto;line-height:1.7"></div><button id="pca-sweep-go" disabled class="pca-btn primary" data-act="sweep-go">按清单挑战</button><button class="pca-btn primary pca-task-btn" data-act="collect">${t("dexCollection")}</button><button class="pca-btn primary pca-task-btn" data-act="roaming">${t("roamOnly")}</button><button class="pca-btn primary pca-task-btn" data-act="combined">${t("combined")}</button></div>
+            <div class="pca-task-grid"><button class="pca-btn primary pca-task-btn" data-act="sweep">精英扫荡 · 生成清单</button><div class="pca-note" style="white-space:pre-line" id="pca-sweep-status">按收集范围模拟自有队伍，列出胜率 ≥ 30% 的精英。不使用好友助力。</div><div id="pca-sweep-list" style="grid-column:1/-1;white-space:pre-line;max-height:220px;overflow:auto;line-height:1.7"></div><button id="pca-sweep-go" disabled class="pca-btn primary" data-act="sweep-go">按清单挑战</button><button class="pca-btn primary pca-task-btn" data-act="collect">${t("dexCollection")}</button><button class="pca-btn primary pca-task-btn" data-act="roaming">${t("roamOnly")}</button><button class="pca-btn primary pca-task-btn" data-act="combined">${t("combined")}</button></div>
             <div class="pca-row pca-controls"><button class="pca-btn" data-act="pause">${t("pauseResume")}</button><button class="pca-btn danger" data-act="stop">${t("stop")}</button></div>
             <div class="pca-note">${t("collectionNote")}</div>
           </div>
@@ -9107,13 +9169,13 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
         if (!settings.floating) applyDockPosition(panel);
         applyFloatPosition(panel);
       } else if (action === "push") startMode("push");
-      else if(action==='engine-options'){
-       if(!multiSheet)return notice('请稍后重试');
-       const ui=multiSheet();
-       ui.box.querySelector('b').textContent='模拟引擎设置';
-       ui.msg.textContent=GM_getValue('pca.engine.fbae876c0d','')?'已启用本地备用引擎 fbae876c0d，使用旧版数据。':'默认在线。备用模式请选择包含 js、data、wasm 的 current 文件夹。\n只在本机校验并保存指定的 13 个文件。旧版数据可能与当前版本不同。';
-       ui.stop.textContent='关闭'
-      }
+
+
+
+
+
+
+
       else if (action === "sweep") startMode("sweep");
       else if(action==="sweep-go")runSweepList();
       else if (action === "collect") startMode("collect");

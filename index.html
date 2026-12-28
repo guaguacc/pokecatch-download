@@ -6,9 +6,9 @@
 </style>
 <main><header>◆ POKECATCH / ASSISTANT <button id="copy">复制分享链接</button></header>
 <section><svg viewBox="0 0 360 360" aria-hidden="true" fill="none" stroke="#70e6cc"><g opacity=".45"><circle cx="180" cy="180" r="153" stroke-dasharray="2 7" stroke-width="9"/><circle cx="180" cy="180" r="130"/><circle cx="180" cy="180" r="90"/><circle cx="180" cy="180" r="50"/><path d="M180 38V322M38 180H322"/></g><path d="M180 180L265 84A128 128 0 0 1 308 180Z" fill="#79ffd0" opacity=".24"/><path d="M180 180L265 84" stroke-width="3"/><g fill="#acffde"><circle cx="248" cy="142" r="7"/><circle cx="129" cy="230" r="5"/><circle cx="180" cy="180" r="8"/></g></svg>
-<b>最新版本　v0.22.8</b><h1>PokeCatch 助手</h1><p>普通与异色精英共用资源检测。在线资源失效时，可在模拟窗口载入兼容的本地备份并继续计算。</p>
-<nav><a href="./PokeCatch.user.js?v=0.22.8">安装或更新 ↗</a><a download href="./PokeCatch.zip?v=0.22.8">下载 ZIP ↓</a></nav></section>
+<b>最新版本　v0.22.9</b><h1>PokeCatch 助手</h1><p>普通与异色精英共用在线连接，自动识别配队站资源，加载失败时重试一次。已通过本地模拟测试，线上连接待验证。</p>
+<nav><a href="./PokeCatch.user.js?v=0.22.9">安装或更新 ↗</a><a download href="./PokeCatch.zip?v=0.22.9">下载 ZIP ↓</a></nav></section>
 <h2>如何安装</h2><ol><li>用电脑上的 Edge 或 Chrome 打开此页，先安装并启用 <a href="https://www.tampermonkey.net/">Tampermonkey</a>。</li><li>点击「安装或更新」，在脚本管理器中确认。若只显示代码，请下载 ZIP，解压后将 .user.js 拖入管理面板。</li><li>刷新游戏页面。以后可在脚本管理器中检查更新，也可以收藏此页。</li></ol>
 <h2>精英扫荡</h2><p>在收集页点击「精英扫荡 · 生成清单」，仅用自有队伍模拟。胜率达到 30% 的首领按胜率降序列出，点击「按清单挑战」后才会换队开战。只推进精英 I–V 阶。停止助手不会退出游戏正在重试的战斗。</p><h2>使用说明</h2><p>请只启用一个版本。使用网站模拟时，助手会把队伍和仓库数据传给配队站。配队功能需要能访问该站。</p>
-<footer>非官方定制版 · 基于 stdAri / pokecatch-assistant <a href="./PokeCatch.meta.js?v=0.22.8">查看脚本信息</a></footer></main>
+<footer>非官方定制版 · 基于 stdAri / pokecatch-assistant <a href="./PokeCatch.meta.js?v=0.22.9">查看脚本信息</a></footer></main>
 <script>const btn=document.querySelector('#copy');btn.onclick=async()=>{const url=new URL('.',location.href).href;try{await navigator.clipboard.writeText(url);btn.textContent='链接已复制'}catch{prompt('复制此链接',url)}}</script></html>
