@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.10
+// @version      0.22.11
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -11,7 +11,8 @@
 // @match        https://ranni0225.github.io/some-random-bugs/index.html*
 // @match        https://ranni0225.github.io/some-random-bugs/?*
 // @run-at       document-idle
-// @grant        unsafeWindow
+// @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/legendary-challenges*
+// @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/tools/box*
 // @grant        GM_openInTab
 // @grant        GM_deleteValue
 // @grant        GM_notification
@@ -750,86 +751,86 @@ function onlinePool(text,size,bonuses){
  if(pool.length!==size||size<6)throw Error('BOX 数量不匹配 '+pool.length+'/'+size);
  return pool
 }
-function siteWorkerRequest(button){
- return new Promise((resolve,reject)=>{
-  const proto=unsafeWindow.Worker.prototype,send=proto.postMessage;
-  const restore=()=>{clearTimeout(timer);if(proto.postMessage===observe)proto.postMessage=send};
-  const timer=setTimeout(()=>{restore();reject(Error('配队站没有发出可用的推荐请求，未应用模板'))},14000);
-  function observe(message,...args){
-   const value=Reflect.apply(send,this,[message,...args]);
-   const p=message?.payload;
-   if(p?.mode==='recommend'&&Array.isArray(p.battles)&&p.battles.length===1&&p.battles[0]?.kind==='legend'){
-    restore();
-    resolve({worker:this,type:message.type,payload:structuredClone(p)})
-   }
-   return value
-  }
-  try{proto.postMessage=observe;button.click()}catch(e){restore();reject(e)}
- })
-}
-function askSiteWorker(link,payload){
- const id='pca-'+crypto.randomUUID(),w=link.worker;
- return new Promise((resolve,reject)=>{
-  const finish=(err,r)=>{clearTimeout(timer);w.removeEventListener('message',receive);err?reject(err):resolve(r)};
-  const receive=e=>{
-   if(e.data?.id!==id)return;
-   finish(e.data.ok?null:Error(e.data.error||'网站计算失败'),e.data.result)
-  };
-  const timer=setTimeout(()=>finish(Error('网站计算超时')),65000);
-  w.addEventListener('message',receive);
-  try{w.postMessage({id,type:link.type,payload})}catch(e){finish(e)}
- })
-}
-async function runOnlineBox(link,p,head,progress){
- const batch=[],b=link.payload.battles[0],elite=p.mode==='legend_elite',tier=elite?(p.cfg.shinyLegend?6:+p.cfg.legendEliteTier):0;
- if(+b.enemies?.[0]?.id!==+p.target||p.cfg.sweepZone&&+b.zone_id!==+p.cfg.sweepZone||+(b.elite||0)!==tier)throw Error('网站战斗参数与所选首领或难度不符');
- for(const [i,j] of p.engineJobs.entries()){
-  const pool=onlinePool(expandBox(p.text,j),j.size,p.bonuses);
-  const req=structuredClone(link.payload);
-  delete req.growth;
-  req.candidate_pool=pool;req.capture_replay=false;
-  req.constraints={...req.constraints,team_size:6,max_megas:1,respect_team_apart:true,...(elite?{max_legends:1,allow_shiny_pair:false}:{})};
-  req.search={...req.search,search_depth:p.prefs.search,top_k:1,final_runs:p.prefs.runs,seed:42};
-  progress('网站在线配队 '+(i+1)+'/'+p.engineJobs.length+' · '+pool.length+' 只 · '+p.prefs.runs+' 场');
-  const result=await askSiteWorker(link,req),top=result?.recommendations?.[0],sim=top?.sim;
-  if(top?.team?.length!==6||!Number.isFinite(sim?.win_rate)||sim.win_rate<0||sim.win_rate>1)throw Error('配队站未返回完整战报');
-  const used=new Set(),rows=top.team.map(m=>{
-   const c=pool[m.cand_idx];
-   if(!c||used.has(c.uid)||c.uid!==m.source_uid||c.id!==m.id||c.level!==m.level||c.rank!==m.rank||c.shiny!==m.shiny)throw Error('网站返回了非本次 BOX 的成员，未改队');
-   used.add(c.uid);return {id:c.id,level:c.level,rank:c.rank,shiny:c.shiny}
-  });
-  const score=+(sim.win_rate*100).toFixed(1);
-  batch.push({rows,head,score,autoScore:score,turns:Number(sim.avg_rounds)||null,search:p.prefs.search,runs:p.prefs.runs,summary:'网站在线配队 · 自有 BOX 与已选借用候选'})
- }
- return {batch,syncState:'网站在线配队 '+batch.length+' 组'}
-}
-async function connectOnlineBox(p,progress){
- const q=s=>document.querySelector(s),elite=p.mode==='legend_elite',sel=elite?'#ctrl-le-key':'#ctrl-leg-key';
- progress('正在连接配队站当前版本，核对首领及难度…');
- await webWait(()=>q('#tab-stage:not(:disabled)'),'配队页未就绪',25000);
- await selectBoxMode(p.mode);
- const field=await webWait(()=>q(sel),'未找到首领列表',8000);
- const opts=[...field.options].filter(o=>+o.value.split(':').at(-1)===+p.target&&(!p.cfg.sweepZone||+o.value.split(':')[0]===+p.cfg.sweepZone));
- if(opts.length!==1)throw Error('配队站目标不唯一');
- const key=opts[0].value;
- const set=async(el,v)=>{if(el&&el.value!==String(v)){el.value=String(v);el.dispatchEvent(new Event('change',{bubbles:true}));await pause(220)}};
- await set(field,key);
- const tier=p.cfg.shinyLegend?6:+p.cfg.legendEliteTier;
- if(elite){
-  const el=q('input[name="ctrl-le-tier"][value="'+tier+'"]');
-  if(!el)throw Error('配队站缺少所选精英难度');
-  if(!el.checked){el.click();await pause(220)}
- }
- await set(q('#ctrl-custom-search-mode'),p.prefs.search);
- const verify=()=>{if(q(sel)?.value!==key||elite&&+q('input[name="ctrl-le-tier"]:checked')?.value!==tier)throw Error('网站目标已变，未改队')};
- const btn=await webWait(()=>q('#run-btn:not(:disabled)'),'网站自动配队按钮未就绪',20000);
- verify();
- const head=q('#main-tabpanel h2')?.innerText||opts[0].textContent;
- const link=await siteWorkerRequest(btn);
- verify();
- const result=await runOnlineBox(link,p,head,progress);
- verify();return result
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function directService(progress){
  const dispose=()=>clear();
 
@@ -842,7 +843,7 @@ function directService(progress){
  const calculate=async p=>{
 
   if(location.origin!==ORIGIN)throw Error('配队站域名不匹配');
-  if(['legend_elite','legend_capture'].includes(p.mode))return connectOnlineBox(p,progress);
+  if(useGuide(p))throw Error('请从游戏页重新打开攻略站配队');
   const loaded=worker?{}:await loadedEngineAssets(!!p.reconnect);
   const v=siteVersion(document,SIM)||'';
   const jobs=p.engineJobs.map(j=>({...j,text:expandBox(p.text,j)}));
@@ -1094,6 +1095,158 @@ function webChild(nonce,channel,owner){
  send('pca31-ready')
 }
 
+const GUIDE='https://eeeeeeeedison.github.io/pokecatch-online-guide/';
+const useGuide=p=>['legend_elite','legend_capture'].includes(p?.mode);
+function guideMeta(save){
+ return {format:'pc-box-1',autoSwitch:save.autoSwitch!==false,shinyDex:Object.keys(save.dex||{}).filter(k=>save.dex[k]?.shiny).map(Number).filter(Number.isInteger),linkTo:null}
+}
+function compactGuideBox(meta,pool){
+ return {...meta,mons:pool.map(({id,level,rank,shiny,taste})=>({id,level,rank,shiny,up:taste?.up||{},h:taste?.h||'',ban:[],source:'box',away:false}))}
+}
+function guideTarget(p){
+ const id=Number(p.target),tier=p.cfg.shinyLegend?6:+p.cfg.legendEliteTier;
+ if(!Number.isInteger(id)||id<=0)throw Error('未识别首领，未改队');
+ const foe=[38601,38602,38603].includes(id)?{id:386,forme:id}:{id};
+ if(p.mode==='legend_capture')return {...foe,tier:0,encounter:[243,244,245,380,381,481,641,642].includes(id)?'roam':'zone'};
+ if(tier===6)return {...foe,tier:0,encounter:'chroma'};
+ if(!Number.isInteger(tier)||tier<1||tier>5)throw Error('请核对精英阶数');
+ return {...foe,tier}
+}
+function guideInput(p,j){
+ const pool=onlinePool(expandBox(p.text,j),j.size,p.bonuses),target=guideTarget(p);
+ const hour=new Date().getHours();
+ const night=[488,491,484,644,64801,717,492].includes(target.id)||(![483,643,648,716,49201].includes(target.id)&&(hour>=18||hour<6));
+ return {revision:crypto.randomUUID(),box:compactGuideBox(p.guideMeta,pool),mode:'elite',target,night,
+  context:{simulation:true,linkTo:null,eliteTeamCount:1,eliteRoster:'own'},
+  quality:j.screenOnly||p.prefs.guideQuality==='quick'?'quick':p.prefs.guideQuality==='deep'?'deep':'standard'}
+}
+function guideResult(input,report){
+ const plan=report?.plans?.[0],score=plan?.selected;
+ if(report?.revision!==input.revision||!['complete','partial'].includes(report.status)||!Array.isArray(plan?.order)||plan.order.length!==6||new Set(plan.order).size!==6||!Number.isInteger(score?.n)||score.n<1||!Number.isInteger(score.wins)||score.wins<0||score.wins>score.n)throw Error('攻略站未给出有效阵容 · '+(report?.reason||report?.status||'无战报'));
+ const rows=plan.order.map(key=>{
+  const [rev,i,...extra]=String(key).split(':'),m=input.box.mons[i];
+  if(rev!==input.revision||extra.length||!/^\d+$/.test(i)||!m)throw Error('攻略站队员不属于本次 BOX');
+  return {id:m.id,level:m.level,rank:m.rank,shiny:m.shiny}
+ });
+ const t=input.target,head='#'+(t.forme||t.id)+' · '+(t.encounter==='chroma'?'异色捕捉':t.tier?'精英 '+t.tier:'普通捕捉');
+ const rate=Number((100*score.wins/score.n).toFixed(3));
+ return {rows,head,score:rate,autoScore:rate,runs:score.n,note:"攻略站按异色登记计算",search:input.quality,turns:Number(score.avgTurns)||null,summary:'攻略站 BOX'+(plan.changes?.length?' · 包含招式调整建议，插件仅换队':'')}
+}
+async function guideWorkerURL(){
+ const root=new URL('assets/',GUIDE).href;
+ const seen=new Set(),queue=[];
+ let worker='';
+ function offer(path,base=location.href){
+  let u;try{u=new URL(path,base)}catch{return}
+  if(!u.href.startsWith(root)||!u.pathname.endsWith('.js')||seen.has(u.href))return;
+  seen.add(u.href);
+  if(/\/recommend\.worker[-.][\w-]+\.js$/i.test(u.pathname)){worker=u.href;return}
+  if(/\/(?:recommendationClient|BoxTeamPanel|useBoxRecommendations|LegendaryChallengesView|guide_legendary-challenges|app[.-])/i.test(u.pathname))queue.unshift(u.href);
+  else queue.push(u.href)
+ }
+ for(const el of document.querySelectorAll('script[src],link[rel=modulepreload]'))offer(el.src||el.href);
+ for(const r of performance.getEntriesByType('resource'))if(['script','link'].includes(r.initiatorType))offer(r.name);
+ for(let n=0;queue.length&&!worker&&n<18;n++){
+  queue.sort((a,b)=>Number(/recommendationClient|BoxTeamPanel|useBoxRecommendations/i.test(b))-Number(/recommendationClient|BoxTeamPanel|useBoxRecommendations/i.test(a)));
+  await Promise.allSettled(queue.splice(0,5).map(async url=>{
+   const r=await fetch(url,{mode:'same-origin',redirect:'error',signal:AbortSignal.timeout(8000)});
+   if(!r.ok||/html/i.test(r.headers.get('content-type')||''))return;
+   const src=await r.text();
+   for(const m of src.matchAll(/["'\x60]((?:\/pokecatch-online-guide\/|\.{0,2}\/|assets\/|chunks\/|(?=recommend(?:ationClient|\.worker)))[\w./-]+\.js)["'\x60]/g)){
+    const f=m[1];offer(f,f.startsWith('assets/')?GUIDE:url)
+   }
+  }))
+ }
+ if(!worker)throw Error('攻略站未加载配队模块，已检查 '+seen.size+' 个资源地址');
+ return worker
+}
+function guideClient(url){
+ let worker,serial=0;
+ const close=()=>{worker?.terminate();worker=null};
+ window.addEventListener('pagehide',close,{once:true});
+ return (input,progress)=>new Promise((resolve,reject)=>{
+  const id=++serial;
+  worker??=new Worker(url,{type:'module'});
+  const timer=setTimeout(()=>finish(Error('攻略站计算超时')),240000);
+  const finish=(err,value)=>{clearTimeout(timer);worker.onmessage=worker.onerror=worker.onmessageerror=null;if(err){close();reject(err)}else resolve(value)};
+  worker.onmessage=e=>{const d=e.data;if(d?.id!==id)return;if(d.progress)progress(d.progress);else finish(null,d.result)};
+  worker.onerror=worker.onmessageerror=()=>finish(Error('攻略站配队线程加载失败'));
+  try{worker.postMessage({id,request:input,limit:2,device:{hardwareConcurrency:navigator.hardwareConcurrency||4},hidden:document.hidden})}catch(e){finish(e)}
+ })
+}
+
+function manualGuideBox(save,mons){
+ const under=new Set((save.under?.slots||[]).flatMap(s=>s.mons||[]).map(m=>m.uid).filter(Boolean));
+ const care=new Set((save.pension?.mons||[]).map(m=>m.mon?.uid).filter(Boolean));
+ const list=mons.filter(m=>!m.lent&&!m.borrowed);
+ const box=compactGuideBox(guideMeta(save),list.map(m=>({id:+m.id,level:+m.level,rank:undergroundRank(m),shiny:!!m.shiny,taste:m.taste})));
+ box.ownedOnly=true;box.linkTo=save.link?.to??null;
+ box.mons.forEach((row,i)=>{
+  const m=list[i];row.source=care.has(m.uid)?'daycare':under.has(m.uid)?'under':'box';
+  row.away=!!box.linkTo&&(m.reg==='kanto2'?'johto':m.reg)===box.linkTo;
+  row.ban=Array.isArray(m.ban)?m.ban.filter(k=>typeof k==='string'&&/^[a-z0-9-]+$/.test(k)):[];
+ });
+ return box
+}
+async function previewGuideBox(box){
+ const input=await webWait(()=>document.querySelector('.box-tool input[type=file],input[type=file][accept*="json"]'),'攻略站缺少导入框',20000);
+ const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(box)],'pokecatch-box.json',{type:'application/json'}));
+ input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+ await webWait(()=>[...document.querySelectorAll('button')].some(b=>/确认导入|替换本机 Box|Confirm import|Replace local Box/.test(b.textContent)),'攻略站未接受导入，请查看页面提示',10000);
+ return '已送入攻略站预览，共 '+box.mons.length+' 只。确认导入会替换攻略站以前的 BOX 和方案。'
+}
+function guideTab(){
+ const nonce=new URLSearchParams(location.search).get('pcaGuide');
+ if(!/^[a-f0-9-]{36}$/.test(nonce||'')||window.top!==window)return;
+ const ch=siteChannel(nonce,true);
+ if(!gameOrigins.includes(GM_getValue(ch.owner,'')))return;
+ window.addEventListener('pagehide',ch.close,{once:true});
+ const preview=location.pathname.includes('/tools/box');
+ let client,busy=false,last=0,prior='';
+ ch.listen(async p=>{
+  if(busy)return;
+  if(preview){
+   if(p.kind!=='pca-box')return;
+   busy=true;
+   try{ch.send('pca-result',{msg:await previewGuideBox(p.guideBox)})}
+   catch(e){ch.send('pca-result',{msg:e.message})}
+   return
+  }
+  if(p.kind!=='pca31-run'||!useGuide(p)||p.request<=last)return;
+  busy=true;last=p.request;
+  const send=(kind,data)=>ch.send(kind,{...data,request:p.request});
+  let stage='正在连接攻略站 BOX 配队模块…';
+  const post=()=>send('pca31-progress',{stage});
+  const timer=setInterval(post,12000);
+  try{
+   post();
+   if(!client){
+    await webWait(()=>document.querySelector('.box-team-panel')||performance.getEntriesByType('resource').some(r=>r.name.includes('BoxTeamPanel')),'攻略站精英页未就绪',25000);
+    client=guideClient(await guideWorkerURL())
+   }
+   const text=p.engineJobs?p.text:expandBox(prior,p);
+   const jobs=p.engineJobs||[{text,size:p.size,screenOnly:p.screenOnly}],batch=[];
+   for(const [i,j] of jobs.entries()){
+    const input=guideInput({...p,text},j);
+    const prefix='攻略站 BOX '+(i+1)+'/'+jobs.length+' · '+input.box.mons.length+' 只 · ';
+    stage=prefix+'正在计算';post();
+    let prev=Date.now();
+    const result=await client(input,v=>{
+     stage=prefix+({loading:'加载',starting:'准备',pilot:'初筛',final:'复算',search:'搜索',ranking:'排名'}[v.phase]||'模拟中')+(v.total?' '+(v.done??v.completed??0)+'/'+v.total:'');
+     if(Date.now()-prev>800){post();prev=Date.now()}
+    });
+    batch.push(guideResult(input,result))
+   }
+   prior=text;
+   const syncState='攻略站 BOX · '+batch.length+' 组';
+   send('pca31-result',{result:p.engineJobs?{batch,syncState}:{...batch[0],syncState}})
+  }catch(e){send('pca31-error',{error:'攻略站 · '+e.message})}
+  finally{clearInterval(timer);busy=false}
+ });
+ ch.send(preview?'pca-ready':'pca31-ready')
+}
+if(location.href.startsWith(GUIDE)){guideTab();return}
+
 if(location.origin===ORIGIN){
  if(window.top!==window)return;
  const standalone=new URLSearchParams(location.search).get('pca10');
@@ -1260,7 +1413,8 @@ function oneLoanBox(mons,save,loan){
 function launchBox(mode='box_manager',cfg={},mons,loan){
  if(mode==='underground'&&!mons)return syncUnderground(cfg);
  const save=readSave(),full=mode==='box_manager';
- if(full){mons=fullTeamBox(save);loan=null}
+ const guide=full||useGuide({mode})||mode==='story_single';
+ if(guide){mons=fullTeamBox(save).filter(m=>!m.lent);loan=null}
  mons??=save.mons;
  if(mode==='underground'){
   const ids=new Set(mons.map(m=>String(m.uid)));
@@ -1268,14 +1422,14 @@ function launchBox(mode='box_manager',cfg={},mons,loan){
  }
  if(loan===undefined&&['underground','legend_capture','legend_elite','league_elite','mega_raid','box_manager','story_single'].includes(mode)&&GM_getValue('pca.askLoan',true))
    return chooseLoan(mode,m=>launchBox(mode,cfg,mons,m));
- if(!full)mons=oneLoanBox(mons,save,loan);
+ if(!guide)mons=oneLoanBox(mons,save,loan);
  const data=exportBox(mons);
  if(loan)data.loan=species(loan.id).n+' Lv.'+loan.level+' 阶'+loan.rank+(loan.shiny?' ✨':'');if(data.size!==mons.length)return notice('名单含无效编号或等级，已中止发送，请核对游戏 BOX');data.bonuses=dexBonuses(save.dex);
  if(!data.size)return notice('没有可导出的宝可梦');
  const nonce=crypto.randomUUID();
  const bridge=siteChannel(nonce,false);
  GM_setValue(bridge.owner,location.origin);
- const url=SIM+'?pca='+nonce+(['underground','legend_capture'].includes(mode)?share('box_manager',{}):share(mode,cfg));
+ const url=guide?GUIDE+'tools/box?pcaGuide='+nonce:SIM+'?pca='+nonce+(['underground','legend_capture'].includes(mode)?share('box_manager',{}):share(mode,cfg));
  let win=null,tab=null;
  try{tab=GM_openInTab(url,{active:true,insert:true,setParent:true})}catch{}
  if(!tab)win=window.open(url,'_blank');
@@ -1291,7 +1445,7 @@ function launchBox(mode='box_manager',cfg={},mons,loan){
    if(done||p?.nonce!==nonce)return;
    if(p.kind==='pca-ready'&&!sent){
      sent=true;
-     const payload={mode,cfg,...data};
+     const payload=guide?{guideBox:manualGuideBox(save,mons)}:{mode,cfg,...data};
      try{
        if(viaGM)bridge.send('pca-box',payload);
        else win.postMessage({kind:'pca-box',nonce,...payload},ORIGIN);
@@ -1743,7 +1897,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.10';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.11';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2068,7 +2222,7 @@ function mountPastedParty(){
  }
  function simPrefs(){
   const runs=Number(GM_getValue('pca.simRuns',200));
-  return {goal:GM_getValue('pca.goal','standard')==='quick'?'quick':'standard',runs:[100,200,400,800].includes(runs)?runs:200,search:GM_getValue('pca.simSearch','standard')==='deep'?'deep':'standard'}
+  return {guideQuality:GM_getValue('pca.guideQuality','standard'),goal:GM_getValue('pca.goal','standard')==='quick'?'quick':'standard',runs:[100,200,400,800].includes(runs)?runs:200,search:GM_getValue('pca.simSearch','standard')==='deep'?'deep':'standard'}
  }
  let gridMemo=null;
  function getInlineSheet(reuse){
@@ -2079,7 +2233,7 @@ function mountPastedParty(){
   document.body.append(box);box.showModal();
   const [ok,stop]=box.querySelectorAll('button'),msg=box.querySelector('pre');
   async function engineRun(p){
-   try{await connect();checkAbort(signal);return await sendRun(p,true)}finally{base=''}
+   try{await connect(p);checkAbort(signal);return await sendRun(p,true)}finally{base=''}
   }
 
 
@@ -2186,7 +2340,12 @@ function mountPastedParty(){
     ok.onclick=()=>{ok.hidden=true;status('已确认，正在计算…');arm(150000);channel.send('pca31-go',{request})}
    }
   }
-  async function connect(){
+  let routeGuide=false;
+  async function connect(p){
+   const guide=useGuide(p);
+   if(guide&&(!p.target||p.manual))throw Error('请先在游戏选好首领和精英阶数，未改队');
+   if(routeGuide!==guide){disconnect();routeGuide=guide}
+   if(guide){msg.textContent='攻略站 · 临时传入候选 BOX、异色图鉴和自动换人设置';box.querySelector('b').textContent='攻略站 BOX 配队 · 后台标签页'}
    if(typeof GM_openInTab!=='function'||typeof GM_deleteValue!=='function')throw Error('请在油猴确认新版的后台标签页和临时数据清理权限，刷新游戏后重试');
    if(ready&&!tab?.closed)return;
    for(let attempt=0;attempt<2;attempt++){
@@ -2196,9 +2355,11 @@ function mountPastedParty(){
     GM_setValue(channel.owner,location.origin);
     channel.listen(receive);
     status(attempt?'首次加载未响应，正在重新连接配队站…':'正在后台打开配队站，请勿关闭新标签页…');
-    tab=GM_openInTab(SIM+'?pca10='+nonce+share('box_manager',{}),{active:false,insert:true,setParent:true});
+    const to=guide?guideTarget(p):null;
+    const address=guide?GUIDE+'guide/legendary-challenges?mode=boss&boss='+(to.forme||to.id)+'&diff='+(to.encounter==='chroma'?'chroma':to.tier)+'&pcaGuide='+nonce:SIM+'?pca10='+nonce+share('box_manager',{});
+    tab=GM_openInTab(address,{active:false,insert:true,setParent:true});
     try{
-     await webWait(()=>ready||tab?.closed,'配队站未响应。请检查网站能否打开，以及油猴是否已获准在 ranni0225.github.io 运行。',attempt?40000:22000,signal);
+     await webWait(()=>ready||tab?.closed,'配队站未响应。请检查网站能否打开，以及油猴是否已获准在 目标配队站 运行。',attempt?40000:22000,signal);
      checkAbort(signal);
      if(tab?.closed)throw Error('配队站已关闭');
      return
@@ -2211,7 +2372,7 @@ function mountPastedParty(){
    const result=await new Promise((resolve,reject)=>{
     active={resolve,reject};request++;
     status('已连接，正在传输 BOX…');arm(65000);
-    try{channel.send('pca31-run',{...rest,...(full?{text}:boxDelta(base,text)),prefs,request})}catch(e){end(e)}
+    try{channel.send('pca31-run',{...rest,...(routeGuide?{guideMeta:guideMeta(readSave())}:{}),...(full?{text}:boxDelta(base,text)),prefs,request})}catch(e){end(e)}
    });
    base=text;stats.push(result.syncState);return result
   }
@@ -2226,7 +2387,7 @@ function mountPastedParty(){
 
 
 
-   await connect();checkAbort(signal);
+   await connect(p);checkAbort(signal);
 
    try{return await sendRun(p,false)}catch(err){
     checkAbort(signal);
@@ -2377,7 +2538,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.10 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.11 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2545,7 +2706,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.10",mode,cfg,target,bonuses,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.11",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2553,7 +2714,7 @@ function mountPastedParty(){
      else{
       try{r=await ui.run({text,engineJobs,mode,cfg,target,bonuses})}
       catch(first){
-       if(ui.closed()||!check()||/引擎资源不可用/.test(first.message))throw first;
+       if(useGuide({mode})||ui.closed()||!check()||/引擎资源不可用/.test(first.message))throw first;
        if(!['legend_elite','legend_capture'].includes(mode))throw first;
        const batch=[];
        for(const [index,job] of jobs.entries()){
@@ -2579,7 +2740,7 @@ function mountPastedParty(){
      }
      return r.batch
     }catch(e){
-     if(ui.closed()||!check()||/引擎资源不可用/.test(e.message))throw e;
+     if(useGuide({mode})||ui.closed()||!check()||/引擎资源不可用/.test(e.message))throw e;
      if(eventFast||ug&&pick||knownShiny)throw Error('模拟失败，未改队：'+e.message);
      direct=false;head='';pure=null;
      ui.stats.push('改用网页 · '+String(e.message).slice(0,65));
@@ -2730,7 +2891,7 @@ function mountPastedParty(){
    const want=best.rows.map(x=>String(x.mon.uid));
    const names=best.rows.map(x=>(x.mon.borrowed?'[借 '+(x.mon.owner||'好友')+'] ':'')+species(x.id).n).join(' / ');
    resultText=(floors?'':quick?'速杀 · ':'标准 · ')+(cfg.shinyLegend?'异色传说 · ':'')+head+'\n'+names+'\n'+(ug?'出发 '+cfg.ugStartFloor+'F · 预计打通至约 '+Math.min(1000,cfg.ugStartFloor-1+best.score).toFixed(1)+'F\n':'')+
-    (best.search==='deep'?'深度搜索':'标准搜索')+' · 网站计算 '+best.runs+' 场 · '+(floors?'期望推进 '+best.score+'F':'胜率 '+best.score+'%')+'（配队阶段 '+best.autoScore+(floors?'F':'%')+'）\n'+best.summary+'\n'+scores.join('\n')+'\n图鉴 '+best.note+' · 好友口味未计入';
+    (best.search==='quick'?'快速搜索':best.search==='deep'?'深度搜索':'标准搜索')+' · 网站计算 '+best.runs+' 场 · '+(floors?'期望推进 '+best.score+'F':'胜率 '+best.score+'%')+'（配队阶段 '+best.autoScore+(floors?'F':'%')+'）\n'+best.summary+'\n'+scores.join('\n')+'\n图鉴 '+best.note+' · 好友口味未计入';
    if(!check()||ui.closed())throw Error('队伍已变化，未应用');
    resultText+='\n读取至选出队伍耗时 '+((performance.now()-computeStart)/1000).toFixed(2)+' 秒 · BOX · '+ui.stats.join(' → ');ui.cleanup(true);ui.box.close();
    const update=async (keys,allow=false)=>{
@@ -2749,7 +2910,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.10 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.11 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -2789,11 +2950,11 @@ function mountPastedParty(){
    const actions=document.createElement('div');
    actions.style.cssText='display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:3px 0;flex-shrink:0';
    const go=btn.cloneNode(false),receive=btn.cloneNode(false);
-   go.textContent='网站配队 ↗';receive.textContent='网站结果';receive.title='直接应用完全匹配的阵容并显示模拟数据，可还原，不开始战斗';
+   go.textContent=!evt||useGuide({mode:simTarget(evt)[0]})?'攻略站 BOX ↗':'网站配队 ↗';receive.textContent='网站结果';receive.title='直接应用完全匹配的阵容并显示模拟数据，可还原，不开始战斗';
    if(!evt)go.title='上传全部 BOX，包含地下探险、培育屋和今日已用的宝可梦';
    go.onclick=e=>{e.stopPropagation();if(!evt)return launchBox('story_single',{},fullTeamBox(readSave()));openSim(...simTarget(evt))};
    receive.onclick=e=>{e.stopPropagation();const result=latestSim();if(result)open(evt,root,result);else notice('请在模拟网站点击「发回游戏」。结果保留 24 小时。')};
-   const inline=btn.cloneNode(false);inline.textContent='模拟并应用';inline.style.setProperty('background','#0b755c','important');inline.title='使用配队网站计算，按实际练度应用，不启动战斗。会向配队网站发送 BOX 与图鉴加成。';inline.onclick=e=>{e.stopPropagation();if(e.isTrusted)inlineTeam(evt,root).catch(err=>notice(err.message))};actions.append(inline,go,receive,btn);
+   const inline=btn.cloneNode(false);inline.textContent='模拟并应用';inline.style.setProperty('background','#0b755c','important');inline.title='使用配队网站计算，按实际练度应用，不启动战斗。传说战向 eeeeeeeedison.github.io 攻略站传入临时 BOX、异色图鉴和自动换人设置。';inline.onclick=e=>{e.stopPropagation();if(e.isTrusted)inlineTeam(evt,root).catch(err=>notice(err.message))};actions.append(inline,go,receive,btn);
    if(evt&&['legend_elite','legend_capture','raid'].includes(simTarget(true)[0])){
     const shiny=btn.cloneNode(false);shiny.textContent='异色传说配队';shiny.title='按网站异色传说难度配队，最多借一只，不开始挑战';
     shiny.onclick=e=>{e.stopPropagation();if(e.isTrusted)inlineTeam(true,root,false,true).catch(err=>notice(err.message))};
@@ -2816,8 +2977,11 @@ function mountPastedParty(){
    }
    if(!['underground','candy'].includes(simTarget(evt)[0]))
     simSelect('配队目标 · 标准优先胜率，速杀在最高胜率下浮 5 个百分点内优先每胜回合少的队伍','pca.goal',[['standard','标准'],['quick','速杀']],settings.goal);
+   if(evt&&useGuide({mode:simTarget(evt)[0]}))simSelect('攻略站搜索深度与最终评测场次','pca.guideQuality',[['quick','快速 100 场'],['standard','标准 1000 场'],['deep','深度 10000 场']],settings.guideQuality);
+   else{
    simSelect('模拟场次','pca.simRuns',[100,200,400,800].map(n=>[n,n+' 场']),settings.runs);
    simSelect('自动配队搜索深度','pca.simSearch',[['standard','标准搜索'],['deep','深度搜索']],settings.search);
+   }
    const toggle=btn.cloneNode(false);
    const label=()=>toggle.textContent='好友助力 '+(GM_getValue('pca.askLoan',true)?'开':'关');
    toggle.onclick=e=>{e.stopPropagation();GM_setValue('pca.askLoan',!GM_getValue('pca.askLoan',true));label()};
@@ -3529,7 +3693,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.10 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.11 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3694,7 +3858,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.10";
+  const VERSION = "0.22.11";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
@@ -8817,7 +8981,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
       const a=readSave().adv;
       if(a.zone||a.league||a.tower||a.event||nativeFixedEditor())return notice('请退出当前特殊战斗或配队窗口，回到普通章节启动精英扫荡');
     }
-    if(mode==='sweep'&&!window.confirm('生成精英挑战清单（胜率 ≥ 30%）？\n\n本轮会自动将本区可参战的全部自有宝可梦的编号、名称、等级、阶级、异色、口味、地区图鉴加成及目标首领、阶数和模拟设置传给配队站 https://ranni0225.github.io/some-random-bugs/ 进行模拟。\n\n不使用好友或培养候选池。仅在点击「按清单挑战」后自动替换专属阵容并挑战当前列出的阶数，失败由游戏自动重试。停止助手后，已开始的战斗需手动退出。取消则不启动、不传输。'))return;
+    if(mode==='sweep'&&!window.confirm('生成精英挑战清单（胜率 ≥ 30%）？\n\n本轮会自动将本区可参战的全部自有宝可梦的编号、名称、等级、阶级、异色、口味、异色图鉴登记、自动换人设置及目标首领、阶数和模拟设置传给配队站 https://eeeeeeeedison.github.io/pokecatch-online-guide/ 进行模拟。\n\n不使用好友或培养候选池。仅在点击「按清单挑战」后自动替换专属阵容并挑战当前列出的阶数，失败由游戏自动重试。停止助手后，已开始的战斗需手动退出。取消则不启动、不传输。'))return;
     cancelSweep();runtime.independentRun=null;
     if(mode==='sweep'){
       sweep={phase:'scan',notes:[],ready:[],regions:null,queue:[],active:null,scanned:0,won:0,skipped:0};
