@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.3
+// @version      0.22.4
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -9,6 +9,7 @@
 // @match        https://pokecatch-online.pages.dev/*
 // @match        https://pokecatch-online.app/*
 // @match        https://ranni0225.github.io/some-random-bugs/index.html*
+// @match        https://ranni0225.github.io/some-random-bugs/?*
 // @run-at       document-idle
 // @grant        GM_openInTab
 // @grant        GM_deleteValue
@@ -775,23 +776,34 @@ if(location.origin===ORIGIN){
  if(/^[a-f0-9-]{36}$/.test(standalone||'')){startSiteTab(standalone);return}
  setupSimReturn();
  const nonce=new URLSearchParams(location.search).get('pca');
- if(!/^[a-f0-9-]{36}$/.test(nonce||'')||!window.opener)return;
- const source=window.opener;
- let ticks=0;
- function ping(){
-   if(++ticks>60){stop();notice('未连接游戏页，请从游戏重新打开');return}
-   for(const origin of gameOrigins)source.postMessage({kind:'pca-ready',nonce},origin);
- }
+ if(!/^[a-f0-9-]{36}$/.test(nonce||''))return;
+ const source=window.opener,bridge=siteChannel(nonce,true);
+ const owner=GM_getValue(bridge.owner,'');
+ const linked=gameOrigins.includes(owner);
+ let accepted=false,ticks=0;
  function stop(){clearInterval(timer);window.removeEventListener('message',accept)}
- async function accept(e){
-  if(e.source!==source||!gameOrigins.includes(e.origin)||e.data?.nonce!==nonce||e.data.kind!=='pca-box')return;
-  stop();history.replaceState(null,'',location.pathname+location.hash);
-  let msg;
-  try{msg=await receiveBox(e.data)}catch(err){msg=err.message}
-  notice(msg);source.postMessage({kind:'pca-result',nonce,msg},e.origin);
-  try{window.opener=null}catch{}
+ function ping(){
+   if(++ticks>150){stop();bridge.close();notice('未收到 BOX，请刷新游戏页后重新上传');return}
+   if(linked)bridge.send('pca-ready');
+   if(source)for(const origin of gameOrigins)try{source.postMessage({kind:'pca-ready',nonce},origin)}catch{}
  }
- window.addEventListener('message',accept);const timer=setInterval(ping,500);ping();return;
+ async function deliver(packet,reply){
+   if(accepted||packet?.kind!=='pca-box'||packet.nonce!==nonce)return;
+   accepted=true;stop();
+   try{history.replaceState(null,'',location.pathname+location.hash)}catch{}
+   let msg;
+   try{msg=await receiveBox(packet)}catch(err){msg=err.message}
+   notice(msg);try{reply(msg)}finally{bridge.close()}
+   try{window.opener=null}catch{}
+ }
+ function accept(e){
+   if(source&&e.source===source&&gameOrigins.includes(e.origin))
+     deliver(e.data,msg=>source.postMessage({kind:'pca-result',nonce,msg},e.origin))
+ }
+ window.addEventListener('message',accept);
+ const timer=setInterval(ping,500);
+ if(linked)bridge.listen(p=>deliver(p,msg=>bridge.send('pca-result',{msg})));
+ if(!accepted)ping();return;
 }
 function fullTeamBox(save){
  const box=[],seen=new Set();
@@ -937,23 +949,37 @@ function launchBox(mode='box_manager',cfg={},mons,loan){
  if(loan)data.loan=species(loan.id).n+' Lv.'+loan.level+' 阶'+loan.rank+(loan.shiny?' ✨':'');if(data.size!==mons.length)return notice('名单含无效编号或等级，已中止发送，请核对游戏 BOX');data.bonuses=dexBonuses(save.dex);
  if(!data.size)return notice('没有可导出的宝可梦');
  const nonce=crypto.randomUUID();
- const url=SIM+'?pca='+nonce+(['underground','legend_capture'].includes(mode)?share('box_manager',{}):share(mode,cfg));const win=window.open(url,'_blank');
- if(!win){
-   notice('名单已核对，点击此处打开模拟器并发送 '+data.size+' 只 ↗');
-   if(loan)mons=mons.slice(0,-1);const retry=document.getElementById('pca-transfer-message');
-   retry.onclick=e=>{if(!e.isTrusted)return;retry.remove();launchBox(mode,cfg,mons)};
-   return;
+ const bridge=siteChannel(nonce,false);
+ GM_setValue(bridge.owner,location.origin);
+ const url=SIM+'?pca='+nonce+(['underground','legend_capture'].includes(mode)?share('box_manager',{}):share(mode,cfg));
+ let win=null,tab=null;
+ try{tab=GM_openInTab(url,{active:true,insert:true,setParent:true})}catch{}
+ if(!tab)win=window.open(url,'_blank');
+ if(!tab&&!win){bridge.close();return notice('无法打开配队站，请检查新标签页权限')}
+ let sent=false,done=false;
+ function stop(){
+   if(done)return;
+   done=true;bridge.close();clearTimeout(timer);
+   window.removeEventListener('message',send);
+   window.removeEventListener('pagehide',stop)
  }
- let sent=false;
- const stop=()=>{window.removeEventListener('message',send);clearTimeout(timer)};
- function send(e){
-  if(e.source!==win||e.origin!==ORIGIN||e.data?.nonce!==nonce)return;
-  if(e.data.kind==='pca-ready'&&!sent){
-   sent=true;win.postMessage({kind:'pca-box',nonce,mode,cfg,...data},ORIGIN);
-  }else if(e.data.kind==='pca-result'&&sent){stop();notice(String(e.data.msg).slice(0,180))}
+ function handle(p,viaGM){
+   if(done||p?.nonce!==nonce)return;
+   if(p.kind==='pca-ready'&&!sent){
+     sent=true;
+     const payload={mode,cfg,...data};
+     try{
+       if(viaGM)bridge.send('pca-box',payload);
+       else win.postMessage({kind:'pca-box',nonce,...payload},ORIGIN);
+     }catch(err){stop();notice('BOX 传输失败：'+err.message);return}
+     notice('已连接配队站，正在核对 '+data.size+' 只，请查看网站导入提示');
+   }else if(p.kind==='pca-result'&&sent){stop();notice(String(p.msg).slice(0,180))}
  }
- const timer=setTimeout(()=>{stop();if(!sent)notice('未连接模拟器，请检查 Tampermonkey 在目标网站的运行权限')},90000);
+ function send(e){if(win&&e.source===win&&e.origin===ORIGIN)handle(e.data,false)}
+ const timer=setTimeout(()=>{stop();notice(sent?'未收到导入回执，请核对配队站 BOX 数量':'配队站未响应，请检查网页是否打开、油猴是否在两页启用')},120000);
  window.addEventListener('message',send);
+ window.addEventListener('pagehide',stop);
+ bridge.listen(p=>handle(p,true));
 }
 document.addEventListener('click',e=>{
  const btn=e.target.closest?.('[data-pca-box]');
@@ -1393,7 +1419,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.3';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.4';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -1947,7 +1973,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.3 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.4 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2297,7 +2323,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.3 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.4 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3077,7 +3103,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.3 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.4 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3242,7 +3268,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.3";
+  const VERSION = "0.22.4";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
