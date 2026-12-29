@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.12
+// @version      0.22.13
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -10,6 +10,8 @@
 // @match        https://pokecatch-online.app/*
 // @match        https://ranni0225.github.io/some-random-bugs/index.html*
 // @match        https://ranni0225.github.io/some-random-bugs/?*
+// @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/underground*
+// @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/candy-factory*
 // @run-at       document-idle
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/legendary-challenges*
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/tools/box*
@@ -729,7 +731,7 @@ function siteVersion(doc,base){
  }
  return null
 }
-function onlinePool(text,size,bonuses){
+function onlinePool(text,size,bonuses,minSize=6){
  const names={攻击:'atk',防御:'def',特攻:'spa',特防:'spd',速度:'spe'};
  const pool=[];
  if(!Array.isArray(bonuses)||bonuses.length!==6||bonuses.some(v=>!Number.isInteger(v)||v<0||v>20))throw Error('地区图鉴加成不完整');
@@ -753,7 +755,7 @@ function onlinePool(text,size,bonuses){
   }
   pool.push(m)
  }
- if(pool.length!==size||size<6)throw Error('BOX 数量不匹配 '+pool.length+'/'+size);
+ if(pool.length!==size||size<minSize)throw Error('BOX 数量不匹配 '+pool.length+'/'+size);
  return pool
 }
 
@@ -1101,14 +1103,31 @@ function webChild(nonce,channel,owner){
 }
 
 const GUIDE='https://eeeeeeeedison.github.io/pokecatch-online-guide/';
-const useGuide=p=>['legend_elite','legend_capture'].includes(p?.mode);
+const useGuide=p=>['legend_elite','legend_capture','underground','mega_raid','league_elite','candy'].includes(p?.mode);
 function guideMeta(save){
  return {format:'pc-box-1',autoSwitch:save.autoSwitch!==false,shinyDex:Object.keys(save.dex||{}).filter(k=>save.dex[k]?.shiny).map(Number).filter(Number.isInteger),linkTo:null}
 }
 function compactGuideBox(meta,pool){
  return {...meta,mons:pool.map(({id,level,rank,shiny,taste})=>({id,level,rank,shiny,up:taste?.up||{},h:taste?.h||'',ban:[],source:'box',away:false}))}
 }
-function guideTarget(p){
+function guideTarget(p,j={}){
+ const c=p.cfg;
+ if(p.mode==='underground'){
+  const multi=c.multi,slots=multi?c.slots.slice(0,c.left):[{theme:j.ugTheme||c.ugTheme}];
+  const starts=multi?[1,25,50,75,100,150].filter(x=>x<=c.maxStart):[Number(j.ugFloor||c.ugStartFloor||1)];
+  if(!slots.length||slots.length>4||slots.some(x=>!x.theme)||!starts.length)throw Error('地下槽位或起始层无效');
+  return {slots:slots.length,starts,themes:slots.map(x=>x.theme)}
+ }
+ if(p.mode==='candy'){
+  const d=new Date();return {date:new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10),type:c.candyType,fromFloor:1}
+ }
+ if(p.mode==='league_elite')return {id:c.eliteLeagueRegion,tier:+c.eliteLeagueTier,encounter:'league'};
+ if(p.mode==='mega_raid'){
+  const chapter=c.megaSubMode==='mega_chapter',id=+String(chapter?c.megaChapterKey:c.megaZoneKey).split(':').pop();
+  if(chapter)return {id,tier:0,encounter:'chapterRaid',shinyFoe:id===74481||!!c.shinyFoe};
+  return +c.megaZoneTier===6?{id,tier:0,encounter:'chroma'}:{id,tier:0,encounter:'mega'}
+ }
+
  const id=Number(p.target),tier=p.cfg.shinyLegend?6:+p.cfg.legendEliteTier;
  if(!Number.isInteger(id)||id<=0)throw Error('未识别首领，未改队');
  const foe=[38601,38602,38603].includes(id)?{id:386,forme:id}:{id};
@@ -1118,14 +1137,57 @@ function guideTarget(p){
  return {...foe,tier}
 }
 function guideInput(p,j){
- const pool=onlinePool(expandBox(p.text,j),j.size,p.bonuses),target=guideTarget(p);
+ const pool=onlinePool(expandBox(p.text,j),j.size,p.bonuses,p.mode==='underground'?3:6),target=guideTarget(p,j);
  const hour=new Date().getHours();
  const night=[488,491,484,644,64801,717,492].includes(target.id)||(![483,643,648,716,49201].includes(target.id)&&(hour>=18||hour<6));
+ if(['underground','candy'].includes(p.mode)){
+  const quality=j.screenOnly||j.loanTrial?'quick':p.prefs.guideQuality||'standard';
+  return {revision:crypto.randomUUID(),mode:p.mode,box:compactGuideBox(p.guideMeta,pool),target,night,quality,context:{simulation:true,linkTo:null,useLoans:false}}
+ }
  return {revision:crypto.randomUUID(),box:compactGuideBox(p.guideMeta,pool),mode:'elite',target,night,
   context:{simulation:true,linkTo:null,eliteTeamCount:1,eliteRoster:'own'},
   quality:j.screenOnly||p.prefs.guideQuality==='quick'?'quick':p.prefs.guideQuality==='deep'?'deep':'standard'}
 }
-function guideResult(input,report){
+function guideFloors(input,r,p){
+ if(r?.revision!==input.revision||!['partial','complete'].includes(r.status))throw Error('攻略站未找到可行队伍 · '+(r?.reason||r?.status||'无战报'));
+ const used=new Set();
+ function members(order,n){
+  if(!Array.isArray(order)||order.length!==n)throw Error('攻略站队伍人数不符');
+  return order.map(k=>{
+   const [rev,i,...rest]=String(k).split(':'),m=input.box.mons[i];
+   if(rev!==input.revision||rest.length||!/^\d+$/.test(i)||!m||used.has(k))throw Error('攻略站成员无效或重复');
+   used.add(k);return {index:+i,id:m.id,level:m.level,rank:m.rank,shiny:m.shiny}
+  })
+ }
+ const one=(rows,head,score,runs,summary)=>{
+  if(!Number.isFinite(score)||score<0||!(runs>0))throw Error('缺少层数或场次');
+  return {rows,head,score,autoScore:score,runs,summary,turns:null,search:input.quality,note:'攻略站按异色登记计算'}
+ };
+ if(input.mode==='candy'){
+  const plan=r.recommendation;
+  return one(members(plan.order,6),'糖果工厂 · '+input.target.type,plan.selected.mean,plan.selected.n,'攻略站 · 今日固定阵容，按糖果收益选队')
+ }
+ const first=plan=>{
+  const seen=new Set();
+  return (plan?.trips||[]).filter(t=>{
+   if(seen.has(t.slot))return false;
+   seen.add(t.slot);return t.theme===input.target.themes[t.slot]&&input.target.starts.includes(t.fromFloor)&&Number.isFinite(t.meanFloor)
+  })
+ };
+ const candidates=[first(r.income),first(r.easy)].filter(a=>a.length);
+ if(!candidates.length)throw Error('攻略站未返回当前通道的队伍');
+ const sum=a=>a.reduce((n,t)=>n+t.meanFloor,0);
+ if(p.cfg.strategy!=='total_value')candidates.sort((a,b)=>b.length-a.length||sum(b)-sum(a));
+ const trips=candidates[0];
+ if(p.cfg.multi){
+  const plans=trips.map(t=>({bay:p.cfg.slots[t.slot].bay,floor:t.fromFloor,members:members(t.order,3),metrics:'预计 '+t.meanFloor.toFixed(1)+' 层 · '+t.trials+' 场',ban:t.changes?.length?'有招式调整建议':''}));
+  return {plans,summary:'攻略站当前槽位 · '+plans.length+' 队',reserve:'只应用本轮，不自动出发'}
+ }
+ const t=trips[0];
+ return one(members(t.order,3),'地下通道 · '+t.theme+' · '+t.fromFloor+'F',+t.meanFloor.toFixed(1),t.trials,'攻略站地下配队 · 仅应用阵容')
+}
+function guideResult(input,report,p){
+ if(input.mode!=='elite')return guideFloors(input,report,p);
  const plan=report?.plans?.[0],score=plan?.selected;
  if(report?.revision!==input.revision||!['complete','partial'].includes(report.status)||!Array.isArray(plan?.order)||plan.order.length!==6||new Set(plan.order).size!==6||!Number.isInteger(score?.n)||score.n<1||!Number.isInteger(score.wins)||score.wins<0||score.wins>score.n)throw Error('攻略站未给出有效阵容 · '+(report?.reason||report?.status||'无战报'));
  const rows=plan.order.map(key=>{
@@ -1172,7 +1234,7 @@ function guideClient(url){
  return (input,progress)=>new Promise((resolve,reject)=>{
   const id=++serial;
   worker??=new Worker(url,{type:'module'});
-  const timer=setTimeout(()=>finish(Error('攻略站计算超时')),240000);
+  const timer=setTimeout(()=>finish(Error('攻略站计算超时')),600000);
   const finish=(err,value)=>{clearTimeout(timer);worker.onmessage=worker.onerror=worker.onmessageerror=null;if(err){close();reject(err)}else resolve(value)};
   worker.onmessage=e=>{const d=e.data;if(d?.id!==id)return;if(d.progress)progress(d.progress);else finish(null,d.result)};
   worker.onerror=worker.onmessageerror=()=>finish(Error('攻略站配队线程加载失败'));
@@ -1226,7 +1288,7 @@ function guideTab(){
   try{
    post();
    if(!client){
-    await webWait(()=>document.querySelector('.box-team-panel')||performance.getEntriesByType('resource').some(r=>r.name.includes('BoxTeamPanel')),'攻略站精英页未就绪',25000);
+    await webWait(()=>document.querySelector('.box-team-panel')||performance.getEntriesByType('resource').some(r=>r.name.includes('BoxTeamPanel')),'攻略站配队页未就绪',25000);
     client=guideClient(await guideWorkerURL())
    }
    const text=p.engineJobs?p.text:expandBox(prior,p);
@@ -1240,7 +1302,8 @@ function guideTab(){
      stage=prefix+({loading:'加载',starting:'准备',pilot:'初筛',final:'复算',search:'搜索',ranking:'排名'}[v.phase]||'模拟中')+(v.total?' '+(v.done??v.completed??0)+'/'+v.total:'');
      if(Date.now()-prev>800){post();prev=Date.now()}
     });
-    batch.push(guideResult(input,result))
+    if(j.loanTrial&&['NO_LEGAL_TEAM','BUDGET_EXHAUSTED'].includes(result?.reason)&&!result.income?.trips?.length)batch.push({failed:true,rows:[],score:0});
+    else batch.push(guideResult(input,result,p))
    }
    prior=text;
    const syncState='攻略站 BOX · '+batch.length+' 组';
@@ -1419,7 +1482,7 @@ function launchBox(mode='box_manager',cfg={},mons,loan){
  if(mode==='underground'&&!mons)return syncUnderground(cfg);
  const save=readSave(),full=mode==='box_manager';
  const guide=full||useGuide({mode})||mode==='story_single';
- if(guide){mons=fullTeamBox(save).filter(m=>!m.lent);loan=null}
+ if(guide){if(mode!=='underground')mons=fullTeamBox(save).filter(m=>!m.lent);loan=null}
  mons??=save.mons;
  if(mode==='underground'){
   const ids=new Set(mons.map(m=>String(m.uid)));
@@ -1902,7 +1965,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.12';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.13';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2348,7 +2411,7 @@ function mountPastedParty(){
   let routeGuide=false;
   async function connect(p){
    const guide=useGuide(p);
-   if(guide&&(!p.target||p.manual))throw Error('请先在游戏选好首领和精英阶数，未改队');
+   if(guide&&['legend_elite','legend_capture'].includes(p.mode)&&(!p.target||p.manual))throw Error('请先在游戏选好首领和精英阶数，未改队');
    if(routeGuide!==guide){disconnect();routeGuide=guide}
    if(guide){msg.textContent='攻略站 · 临时传入候选 BOX、异色图鉴和自动换人设置';box.querySelector('b').textContent='攻略站 BOX 配队 · 后台标签页'}
    if(typeof GM_openInTab!=='function'||typeof GM_deleteValue!=='function')throw Error('请在油猴确认新版的后台标签页和临时数据清理权限，刷新游戏后重试');
@@ -2361,7 +2424,7 @@ function mountPastedParty(){
     channel.listen(receive);
     status(attempt?'首次加载未响应，正在重新连接配队站…':'正在后台打开配队站，请勿关闭新标签页…');
     const to=guide?guideTarget(p):null;
-    const address=guide?GUIDE+'guide/legendary-challenges?mode=boss&boss='+(to.forme||to.id)+'&diff='+(to.encounter==='chroma'?'chroma':to.tier)+'&pcaGuide='+nonce:SIM+'?pca10='+nonce+share('box_manager',{});
+    const address=p?.mode==='underground'?GUIDE+'guide/underground?pcaGuide='+nonce:p?.mode==='candy'?GUIDE+'guide/candy-factory?pcaGuide='+nonce:p?.mode==='league_elite'?GUIDE+'guide/legendary-challenges?mode=league&region='+to.id+'&diff='+to.tier+'&pcaGuide='+nonce:p?.mode==='mega_raid'?GUIDE+'guide/legendary-challenges?mode='+(to.encounter==='chapterRaid'?'chapter-mega-raid':'mega-raid')+'&boss='+to.id+'&diff='+(to.encounter==='chroma'?'chroma':to.encounter==='mega'?'capture':to.shinyFoe?'shiny':'normal')+'&pcaGuide='+nonce:guide?GUIDE+'guide/legendary-challenges?mode=boss&boss='+(to.forme||to.id)+'&diff='+(to.encounter==='chroma'?'chroma':to.tier)+'&pcaGuide='+nonce:SIM+'?pca10='+nonce+share('box_manager',{});
     tab=GM_openInTab(address,{active:false,insert:true,setParent:true});
     try{
      await webWait(()=>ready||tab?.closed,'配队站未响应。请检查网站能否打开，以及油猴是否已获准在 目标配队站 运行。',attempt?40000:22000,signal);
@@ -2543,7 +2606,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.12 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.13 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2574,10 +2637,10 @@ function mountPastedParty(){
    read=()=>({eliteLeagueRegion:region.value,eliteLeagueTier:+level.value})
   }else if(mode==='mega_raid'){
    const list=info.mega.map(([k,n])=>[k,n]);
-   const boss=select('超级首领',list,match(list.map(([k,n])=>[k,n.split(' · ')[0]]))),level=tier(6);
+   const boss=select('超级首领',list,match(list.map(([k,n])=>[k,n.split(' · ')[0]]))),level=select('难度',[[0,'普通捕捉'],[6,'异色捕捉']],/异色|✦/.test(title)?6:0);
    const zone=()=>info.mega[boss.selectedIndex][2]==='mega_zone';
-   boss.onchange=()=>level.parentElement.style.display=zone()?'flex':'none';boss.onchange();
-   read=()=>zone()?{megaSubMode:'mega_zone',megaZoneKey:boss.value,megaZoneTier:+level.value}:{megaSubMode:'mega_chapter',megaChapterKey:boss.value}
+   boss.onchange=()=>level.parentElement.style.display='flex';boss.onchange();
+   read=()=>zone()?{megaSubMode:'mega_zone',megaZoneKey:boss.value,megaZoneTier:+level.value}:{megaSubMode:'mega_chapter',megaChapterKey:boss.value,shinyFoe:+level.value===6}
   }else if(mode==='raid'){
    const sub=select('团体战',[['shiny','异色团体战'],['fete15','庆典御三家']],/庆典/.test(title)?'fete15':'shiny');
    const type=select('场地属性',types,types.find(x=>title.includes(x[1]+'系'))?.[0]||types.find(x=>match(info.raid[sub.value+x[0]]))?.[0]||'water');
@@ -2586,9 +2649,9 @@ function mountPastedParty(){
    type.onchange();read=()=>({raidSubMode:sub.value,raidType:type.value,raidBossId:+boss.value})
   }else{
    const type=select('糖果属性',[['','请选择属性'],...types],types.find(x=>title.includes(x[1]+'系'))?.[0]||'');type.required=true;
-   const prog=select('通关进度',info.progress),day=select('阵容',[['current','今日固定'],['random','随机日均值']]);
-   const floor=select('最高层',[['auto','跟随网站（推荐）'],...Array.from({length:49},(_,i)=>[20+i*10,(20+i*10)+' 层'])],'auto');
-   read=()=>({candyType:type.value,candyProgress:prog.value,candyDayMode:day.value,...(floor.value==="auto"?{}:{candyMaxFloor:Number(floor.value)})})
+   form.append(el('p','攻略站按今日固定阵容，从 1 层开始模拟。'));
+
+   read=()=>({candyType:type.value})
   }
   const go=el('button','开始高速模拟'),cancel=el('button','取消');cancel.type='button';
   for(const b of [go,cancel]){b.style.cssText='padding:8px 12px;background:#16665f;color:white;border-radius:8px;margin:6px';form.append(b)}
@@ -2711,7 +2774,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.12",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.13",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2915,7 +2978,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.12 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.13 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3420,6 +3483,11 @@ function resolvePlans(result,cfg,mons){
   if(!slot||seen.has(x.bay)||x.members.length!==3||![1,25,50,75,100,150].includes(x.floor)||x.floor>cfg.maxStart)throw Error('返回槽位、人数或起点不符');
   seen.add(x.bay);
   const teamMons=x.members.map(m=>{
+   if(Number.isInteger(m.index)){
+    const actual=mons[m.index];
+    if(!actual||used.has(String(actual.uid))||+actual.id!==m.id||+actual.level!==m.level||undergroundRank(actual)!==m.rank||!!actual.shiny!==m.shiny)throw Error('攻略站成员与仓库不符');
+    used.add(String(actual.uid));return actual
+   }
    const name=m.name.replace(/[★✨✦]/gu,'').replace(/异色|闪光/g,'').trim();
    const row=parsePastedParty('1. '+name+' '+m.sub.normalize('NFKC').replace(/([IV]+|[0-5])阶/,' $1阶'))[0];
    if(!row?.level)throw Error('未识别网站等级 '+name);
@@ -3631,7 +3699,7 @@ async function multiPlan(strategy,force=false){
   const first=cfg.slots[0];
   if(!hit){
    ui.msg.textContent='读取可用 BOX · 仅扫描一次';
-   const warm=ui.connect().then(()=>null,e=>e);
+   const warm=ui.connect({mode:'underground',cfg}).then(()=>null,e=>e);
    const read=await visit(first.bay,themes[first.theme],()=>readFriends(ui.signal,true,ui,useFriends));loanWarning=read.warning;
    const allowed=read.allowed;loans=read.loans;
    checkAbort(ui.signal);
@@ -3698,7 +3766,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.12 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.13 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3962,7 +4030,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.12";
+  const VERSION = "0.22.13";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
