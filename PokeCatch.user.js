@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.14
+// @version      0.22.15
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -747,8 +747,8 @@ function onlinePool(text,size,bonuses,minSize=6){
    const h=names[down.split(' ')[0]],gains={};
    for(const entry of up.split(' / ')){
     const [stat,val]=entry.split(' +'),key=names[stat];
-    const n=Array.from({length:25},(_,i)=>i+1).find(n=>{const x=n/25;return Math.round(Math.round(200000*x*(1.6-.6*x))/1000)/10===parseFloat(val)});
-    if(!key||!h||!n)throw Error('口味数据异常 #'+num);
+    const n=val?.startsWith('@')?Number(val.slice(1)):Array.from({length:25},(_,i)=>i+1).find(n=>{const x=n/25;return Math.round(Math.round(200000*x*(1.6-.6*x))/1000)/10===parseFloat(val)});
+    if(!key||!h||!(n>0&&n<=25))throw Error('口味数据异常 #'+num);
     gains[key]=n
    }
    m.taste={h,up:gains}
@@ -1387,7 +1387,7 @@ function fullTeamBox(save){
  for(const entry of save.pension?.mons||[])add(entry?.mon??entry);
  return box;
 }
-function exportBox(mons){
+function exportBox(mons,exact=false){
  const stats=new Map([['atk','攻击'],['def','防御'],['spa','特攻'],['spd','特防'],['spe','速度']]);
  function tasteColumns(t){
   if(!stats.has(t?.h))return ['否','',''];
@@ -1395,6 +1395,10 @@ function exportBox(mons){
   for(const [stat,value] of Object.entries(t.up||{})){
    const n=Number(value);
    if(!stats.has(stat)||stat===t.h||!Number.isFinite(n)||n<=0)continue;
+   if(exact){
+    gains.push({n,label:stats.get(stat)+' +@'+Math.min(n,25)});
+    continue
+   }
    // Game taste curve: 25 levels, 20% cap, 40% linear component.
    const x=Math.min(n,25)/25;
    const pct=Math.round(Math.round(200000*x*(1.6-0.6*x))/1000)/10;
@@ -1989,7 +1993,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.14';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.15';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2633,7 +2637,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.14 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.15 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2791,7 +2795,7 @@ function mountPastedParty(){
    if(eventFast&&!direct)throw Error('地区异色加成不完整，无法核对参数');
    let pure=null,precomputed=[];
    const makeJob=(mons,screenOnly=false)=>{
-    const data=exportBox(mons);
+    const data=exportBox(mons,useGuide({mode}));
     if(!data.size||data.size!==mons.length)throw Error('BOX 导出数量不一致');
     return {...data,screenOnly}
    };
@@ -2801,7 +2805,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.14",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.15",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2853,7 +2857,7 @@ function mountPastedParty(){
     if(unique.length===1)list.push(unique[0]);
     else{
      ui.msg.textContent='网站快速初筛 · '+loans.length+' 只借出，去重后 '+unique.length+' 只';
-     const all=[...unique,...pool],data=exportBox(all);
+     const all=[...unique,...pool],data=exportBox(all,useGuide({mode}));
      if(!check()||ui.closed()||data.size!==all.length)throw Error('初筛队伍发生变化或导出不完整');
      const initial=direct?await accelerate([{...data,screenOnly:true},makeJob(pool)]):null;
      if(initial)pure=initial[1];
@@ -2885,7 +2889,7 @@ function mountPastedParty(){
     const mons=loan?[loan,...pool.filter(m=>!pick||teamIdentity(m)!==teamIdentity(loan))]:pool;
     const label=loan?(loan.owner||'好友')+' · '+species(loan.id).n+' '+loan.rank+'阶'+(loan.shiny?' ✨':''):'纯自有';
     ui.msg.textContent='网站模拟 '+(i+1)+' / '+list.length+' · '+label+'\n'+scores.join('\n');
-    const data=exportBox(mons);
+    const data=exportBox(mons,useGuide({mode}));
     if(!data.size||data.size!==mons.length)throw Error('无法完整导出 BOX');
     let res=precomputed[i]||await ui.run({...data,bonuses:dexBonuses(save.dex),mode,cfg,target,manual,first:i===0&&!head,head});
     head=res.head;
@@ -2899,7 +2903,7 @@ function mountPastedParty(){
       if(ui.closed()||!check())throw Error('队伍已变更');
       team.push(loan);
       ui.msg.textContent='指定 '+label+' · 网站比较替换位置 '+(j+1)+' / '+cap;
-      const trial=direct?(await accelerate([makeJob(team)]))?.[0]||await ui.run({ ...exportBox(team),bonuses,mode,cfg,target,manual:false,first:false,head}):await ui.run({...exportBox(team),bonuses:dexBonuses(save.dex),mode,cfg,target,manual:false,first:false,head});
+      const trial=direct?(await accelerate([makeJob(team)]))?.[0]||await ui.run({ ...exportBox(team,useGuide({mode})),bonuses,mode,cfg,target,manual:false,first:false,head}):await ui.run({...exportBox(team,useGuide({mode})),bonuses:dexBonuses(save.dex),mode,cfg,target,manual:false,first:false,head});
       const matched=matchPastedParty(trial.rows,team);
       if(matched.length===cap&&matched.every(r=>r.mon&&!r.diff)&&matched.some(r=>r.mon.borrowed)){
        const option={...trial,rows:matched};
@@ -2948,7 +2952,7 @@ function mountPastedParty(){
      const batch=direct?await accelerate(teams.map(t=>makeJob(t))):null;
      for(const [i,t] of teams.entries()){
       if(!check()||ui.closed())throw Error('队伍已变化');
-      const r=batch?.[i]||await ui.run({...exportBox(t),bonuses,mode,cfg,target,manual:false,first:!head,head});
+      const r=batch?.[i]||await ui.run({...exportBox(t,useGuide({mode})),bonuses,mode,cfg,target,manual:false,first:!head,head});
       head=r.head;
       const rows=matchPastedParty(r.rows,t);
       if(rows.length===cap&&rows.every(x=>x.mon&&!x.diff)&&rows.filter(x=>x.mon.borrowed).length===1&&(!best.borrowed||r.score>best.score))best={...r,rows,borrowed:true};
@@ -3005,7 +3009,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.14 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.15 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3620,7 +3624,7 @@ async function compareLoans(ui,plans,jobs,bonuses,force){
  const unique=new Map(),now=Date.now();
  for(const [key,item] of loanTrials)if(force||now-item.at>120000)loanTrials.delete(key);
  const keys=jobs.map(j=>{
-  const data=exportBox(j.group),x=plans[j.i];
+  const data=exportBox(j.group,true),x=plans[j.i];
   const key=JSON.stringify([x.theme,x.floor,bonuses,data.text]);
   if(!loanTrials.has(key))unique.set(key,{...data,ugTheme:x.theme,ugFloor:x.floor,loanTrial:true});
   return key
@@ -3765,7 +3769,7 @@ async function multiPlan(strategy,force=false){
    const err=await warm;if(err)throw err;
    if(snapshot(strategy).stamp!==stamp)throw Error('仓库或槽位已变化，请重试');
    ui.msg.textContent=cfg.slots.length+' 槽 · '+mons.length+' 只 · 网站统一规划';
-   result=await ui.run({...exportBox(mons),mode:'underground',cfg,bonuses,first:true});
+   result=await ui.run({...exportBox(mons,true),mode:'underground',cfg,bonuses,first:true});
   }else{
    mons=pool.filter(m=>multiCache.ids.has(String(m.uid)));
    if(useFriends){
@@ -3823,7 +3827,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.14 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.15 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -4087,7 +4091,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.14";
+  const VERSION = "0.22.15";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
@@ -8971,7 +8975,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   function sweepInput(s,p){
     const mons=(s.mons||[]).filter(m=>m?.uid!=null&&m.level>0&&!m.borrowed&&species(m.id)&&
       (!s.link||(pokemonHomeRegion(m)===s.link.to)===(p.region===s.link.to))),bonuses=dexBonuses(s.dex);
-    const data=exportBox(mons);
+    const data=exportBox(mons,true);
     return {mons,bonuses,data,stamp:JSON.stringify([data.text,mons.map(m=>m.uid),bonuses])};
   }
   function sweepTeam(rows,mons){
