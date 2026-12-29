@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.11
+// @version      0.22.12
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -13,6 +13,11 @@
 // @run-at       document-idle
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/legendary-challenges*
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/tools/box*
+// @grant        GM_registerMenuCommand
+// @grant        GM_setClipboard
+// @grant        GM_xmlhttpRequest
+// @connect      script.google.com
+// @connect      script.googleusercontent.com
 // @grant        GM_openInTab
 // @grant        GM_deleteValue
 // @grant        GM_notification

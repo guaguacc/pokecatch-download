@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.11
+// @version      0.22.12
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -13,6 +13,11 @@
 // @run-at       document-idle
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/guide/legendary-challenges*
 // @match        https://eeeeeeeedison.github.io/pokecatch-online-guide/tools/box*
+// @grant        GM_registerMenuCommand
+// @grant        GM_setClipboard
+// @grant        GM_xmlhttpRequest
+// @connect      script.google.com
+// @connect      script.googleusercontent.com
 // @grant        GM_openInTab
 // @grant        GM_deleteValue
 // @grant        GM_notification
@@ -1897,7 +1902,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.11';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.12';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2538,7 +2543,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.11 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.12 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2706,7 +2711,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.11",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.12",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2910,7 +2915,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.11 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.12 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3693,7 +3698,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.11 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.12 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -3832,6 +3837,105 @@ const collectPage=q('[data-tabpanel="collect"]');if(collectPage){const head=[...
 return v}})();
 
   if (window.__pokeCatchAssistant) return;
+;(function catchMail(){
+ if(window.top!==window||!gameOrigins.includes(location.origin))return;
+ const key='pca.catchMail.1.'+location.origin;
+ const cfg=()=>GM_getValue(key,{});
+ const put=x=>GM_setValue(key,x);
+ const email=/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+ const endpoint=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+ function doPost(e){
+  const result=ok=>ContentService.createTextOutput(ok?'PCA_OK':'PCA_ERROR');
+  const a=JSON.parse(e.postData.contents);
+  if(a.token!=='__PRIVATE__'||!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(a.to)||!/^[a-f0-9-]{36}$/.test(a.id)||!Number.isSafeInteger(a.boss)||typeof a.name!=='string'||!/^[\p{L}\p{N} #·()（）-]{1,50}$/u.test(a.name))return result(false);
+  const lock=LockService.getScriptLock();lock.waitLock(15000);
+  try{
+   const store=PropertiesService.getScriptProperties(),ids=JSON.parse(store.getProperty('sent')||'[]');
+   if(ids.includes(a.id))return result(true);
+   const label=(a.shiny?'异色':'')+a.name;
+   MailApp.sendEmail(a.to,a.test?'PokeCatch 邮件提醒测试':'PokeCatch 已捕获 '+label,a.test?'邮件提醒已连通。':'已检测到捕获 '+label+' (#'+a.boss+')。\n检测时间 '+new Date(a.at).toISOString()+' (UTC)');
+   store.setProperty('sent',JSON.stringify(ids.concat(a.id).slice(-250)));
+   return result(true)
+  }finally{lock.releaseLock()}
+ }
+ function post(c,a){
+  return new Promise((ok,fail)=>{
+   if(!endpoint.test(c.url)||!email.test(c.to)||!c.token)return fail(Error('请先配置邮箱和发信服务'));
+   const error=()=>fail(Error('发信未确认，请检查部署地址、授权和网络'));
+   GM_xmlhttpRequest({method:'POST',url:c.url,anonymous:true,timeout:25000,
+    headers:{'Content-Type':'text/plain;charset=utf-8'},data:JSON.stringify({...a,to:c.to,token:c.token}),
+    onload:r=>r.status===200&&r.responseText.trim()==='PCA_OK'?ok():error(),
+    onerror:error,onabort:error,ontimeout:error})
+  })
+ }
+ function setup(){
+  const c=cfg();
+  const to=prompt('捕获提醒收件邮箱（可修改，留空清除并停用）',c.to||'');
+  if(to===null)return;
+  if(!to.trim()){GM_deleteValue(key);return}
+  if(!email.test(to.trim()))return alert('邮箱格式不正确');
+  c.to=to.trim();c.token ||= crypto.randomUUID()+crypto.randomUUID();put(c);
+  const url=prompt('已保存收件邮箱。粘贴 Google Apps Script 的 /exec 地址。首次设置可留空，再选择「复制发信服务代码」。',c.url||'');
+  if(!url?.trim())return;
+  if(!endpoint.test(url.trim()))return alert('请输入 Google Apps Script 的 /exec 地址');
+  put({...cfg(),url:url.trim()});alert('保存成功。请用油猴菜单开启当前 Boss 提醒。')
+ }
+ function copy(){
+  const c=cfg();c.token ||= crypto.randomUUID()+crypto.randomUUID();put(c);
+  GM_setClipboard(doPost.toString().replace('__PRIVATE__',c.token),'text');
+  if(confirm('已复制专用代码，含私密令牌，请勿分享。新建 Apps Script，粘贴替换并保存。部署 → 新建部署 → Web 应用，执行身份选自己，访问权限选任何人。授权发信后将 /exec 地址填回邮箱设置。现在打开？'))GM_openInTab('https://script.google.com/home',{active:true})
+ }
+ function count(save,id,shiny){
+  return fullTeamBox(save).filter(m=>!m.lent&&+m.id===id&&(!shiny||m.shiny)).length
+ }
+ function evidence(s,id){return {caught:Number(s.dex?.[id]?.caught||0),dex:!!s.dex?.[id]?.shiny,all:count(s,id,false),rare:count(s,id,true)}}
+ function detected(a,b){
+  const rare=b.rare>a.rare||b.dex&&!a.dex;
+  return rare?'shiny':!a.shiny&&(b.all>a.all||b.caught>a.caught)?'normal':''
+ }
+ function arm(){
+  const c=cfg(),s=readSave(),z=s.adv.zone;
+  if(!c.url||!c.to)return setup();
+  const val=prompt('监测一只 Boss，捕获后仅发一次。核对编号，异色请在编号前加 *。',((z?.chroma||z?.shiny||+z?.elite===6)?'*':'')+(z?.foe||z?.id||''));
+  if(!val)return;
+  if(!/^\*?\d{1,6}$/.test(val.trim()))return alert('编号格式错误');
+  const id=Number(val.trim().replace('*','')),shiny=val.trim().startsWith('*'),name=DATA.species[id]?.n;
+  if(!name)return alert('未找到此编号');
+  if(!confirm('监测 '+(shiny?'仅异色 ':'')+name+' #'+id+'，检测到新增后通过你的 Google 服务向 '+c.to+' 发一次邮件。只传收件人、目标、检测时间和事件编号。将替换之前的提醒。'))return;
+  put({...c,task:{...evidence(s,id),boss:id,name,shiny,id:crypto.randomUUID()},status:'监测中'})
+ }
+ let busy=false;
+ async function tick(){
+  if(busy)return;
+  const c=cfg(),a=c.task;
+  if(!a||Date.now()<(a.next||0))return;
+  busy=true;
+  try{
+   if(!a.at){
+    const found=detected(a,evidence(readSave(),a.boss));if(!found)return;
+    a.at=Date.now();a.shiny=found==='shiny';put({...c,status:'捕获已确认，正在发信'})
+   }
+   const {boss,name,shiny,at,id}=a;
+   let status,task;
+   try{
+    await post(c,{boss,name:name.replace(/[^\p{L}\p{N} #·()（）-]/gu,'')||'#'+boss,shiny,at,id});
+    status='邮件已提交 · '+name;task=null
+   }catch{
+    status='发信未确认，将自动重试 · '+name;task={...a,next:Date.now()+120000}
+   }
+   const latest=cfg();
+   if(latest.task?.id===id){put({...latest,status,task});notice(status)}
+  }catch{}finally{busy=false}
+ }
+ GM_registerMenuCommand('捕获邮件 · 收件邮箱与服务设置',setup);
+ GM_registerMenuCommand('捕获邮件 · 复制发信服务代码',copy);
+ GM_registerMenuCommand('捕获邮件 · 发送测试邮件',async()=>{
+  const c=cfg();if(c.to&&confirm('向 '+c.to+' 发送一封测试邮件？'))try{await post(c,{id:crypto.randomUUID(),test:true,boss:0,name:'test'});alert('已提交测试邮件')}catch(e){alert(e.message)}
+ });
+ GM_registerMenuCommand('捕获邮件 · 开启当前 Boss 提醒',arm);
+ GM_registerMenuCommand('捕获邮件 · 状态或停止',()=>{const c=cfg();const msg=(c.status||'未开启')+' '+(c.task?.name||'');if(!c.task)return alert(msg);if(confirm(msg+'\n停止这次提醒？'))put({...c,task:null,status:'已停止'})});
+ setInterval(tick,10000);window.addEventListener('pageshow',tick);document.addEventListener('visibilitychange',tick)
+})();
 (function legendCounter(){
 const panel=renderPanel;
 function update(){
@@ -3858,7 +3962,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.11";
+  const VERSION = "0.22.12";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
