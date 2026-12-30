@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.15
+// @version      0.22.16
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -1993,7 +1993,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.15';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.16';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2127,6 +2127,8 @@ function matchPastedParty(rows,mons){
    if(parsed.length!==1)throw Error('无法确认网站队员形态');
    r={...r,id:parsed[0].id}
   }
+  r={...r,id:Number(r.id),rank:Number(r.rank),level:r.level==null?0:Number(r.level),shiny:[true,1,'1','true','是'].includes(r.shiny)};
+  if(!Number.isFinite(r.level)||!Number.isInteger(r.rank))return {...r,mon:null,diff:true};
   const candidates=mons.filter(m=>+m.id===r.id&&!used.has(String(m.uid)));
   function distance(m){return (r.shiny!==!!m.shiny?10000:0)+100*Math.abs(undergroundRank(m)-r.rank)+(r.level?Math.abs(r.level-m.level):100-m.level)}
   const mon=candidates.sort((a,b)=>distance(a)-distance(b))[0];
@@ -2637,7 +2639,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.15 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.16 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2645,6 +2647,21 @@ function mountPastedParty(){
  function eventConfig(mode,title){
   const info={"types":["normal","grass","fire","water","electric","bug","flying","rock","poison","ground","ice","fighting","psychic","ghost","dragon","dark","steel","fairy"],"regions":["kanto","johto","hoenn","sinnoh","unova","kalos"],"progress":[["mixed","多进度混合"],["hoenn","丰缘 #386"],["sinnoh","神奥 #493"],["unova","合众 #649"],["kalos","卡洛斯 #721"]],"raid":{"shinynormal":[[16,"波波"],[17,"比比鸟"],[19,"小拉达"],[20,"拉达"],[21,"烈雀"],[22,"大嘴雀"],[39,"胖丁"],[40,"胖可丁"],[52,"喵喵"],[53,"猫老大"],[84,"嘟嘟"],[161,"尾立"],[162,"大尾立"],[163,"咕咕"],[164,"猫头夜鹰"],[174,"宝宝丁"],[203,"麒麟奇"],[206,"土龙弟弟"],[216,"熊宝宝"],[263,"蛇纹熊"],[264,"直冲熊"],[276,"傲骨燕"],[287,"懒人獭"],[288,"过动猿"],[293,"咕妞妞"],[294,"吼爆弹"],[298,"露力丽"],[300,"向尾喵"],[301,"优雅猫"],[327,"晃晃斑"],[333,"青绵鸟"],[335,"猫鼬斩"],[352,"变隐龙"],[396,"姆克儿"],[397,"姆克鸟"],[399,"大牙狸"],[400,"大尾狸"],[427,"卷卷耳"],[428,"长耳兔"],[431,"魅力喵"],[432,"东施喵"],[440,"小福蛋"],[504,"探探鼠"],[505,"步哨鼠"],[506,"小约克"],[507,"哈约克"],[519,"豆豆鸽"],[520,"咕咕鸽"],[572,"泡沫栗鼠"],[573,"奇诺栗鼠"],[585,"四季鹿"],[586,"萌芽鹿"],[627,"毛头小鹰"],[628,"勇士雄鹰"],[659,"掘掘兔"],[660,"掘地兔"],[661,"小箭雀"],[667,"小狮狮"],[668,"火炎狮"],[676,"多丽米亚"],[694,"伞电蜥"],[695,"光电伞蜥"]],"shinygrass":[[43,"走路草"],[44,"臭臭花"],[46,"派拉斯"],[47,"派拉斯特"],[69,"喇叭芽"],[70,"口呆花"],[102,"蛋蛋"],[187,"毽子草"],[188,"毽子花"],[191,"向日种子"],[192,"向日花怪"],[270,"莲叶童子"],[271,"莲帽小童"],[273,"橡实果"],[274,"长鼻叶"],[285,"蘑蘑菇"],[286,"斗笠菇"],[315,"毒蔷薇"],[331,"刺球仙人掌"],[332,"梦歌仙人掌"],[357,"热带龙"],[406,"含羞苞"],[455,"尖牙笼"],[459,"雪笠怪"],[460,"暴雪王"],[511,"花椰猴"],[512,"花椰猿"],[540,"虫宝包"],[541,"宝包茧"],[546,"木棉球"],[547,"风妖精"],[548,"百合根娃娃"],[549,"裙儿小姐"],[585,"四季鹿"],[586,"萌芽鹿"],[590,"哎呀球菇"],[591,"败露球菇"],[597,"种子铁球"],[598,"坚果哑铃"],[672,"坐骑小羊"],[708,"小木灵"],[709,"朽木妖"],[710,"南瓜精"],[711,"南瓜怪人"]],"shinyfire":[[37,"六尾"],[58,"卡蒂狗"],[77,"小火马"],[218,"熔岩虫"],[219,"熔岩蜗牛"],[228,"戴鲁比"],[322,"呆火驼"],[323,"喷火驼"],[324,"煤炭龟"],[513,"爆香猴"],[514,"爆香猿"],[554,"火红不倒翁"],[555,"达摩狒狒"],[607,"烛光灵"],[608,"灯火幽灵"],[631,"熔蚁兽"],[662,"火箭雀"],[667,"小狮狮"],[668,"火炎狮"]],"shinywater":[[54,"可达鸭"],[60,"蚊香蝌蚪"],[61,"蚊香君"],[72,"玛瑙水母"],[79,"呆呆兽"],[80,"呆壳兽"],[86,"小海狮"],[87,"白海狮"],[90,"大舌贝"],[98,"大钳蟹"],[99,"巨钳蟹"],[116,"墨海马"],[117,"海刺龙"],[118,"角金鱼"],[119,"金鱼王"],[120,"海星星"],[129,"鲤鱼王"],[170,"灯笼鱼"],[171,"电灯怪"],[183,"玛力露"],[184,"玛力露丽"],[194,"乌波"],[195,"沼王"],[199,"呆呆王"],[222,"太阳珊瑚"],[223,"铁炮鱼"],[224,"章鱼桶"],[270,"莲叶童子"],[271,"莲帽小童"],[278,"长翅鸥"],[283,"溜溜糖球"],[318,"利牙鱼"],[319,"巨牙鲨"],[320,"吼吼鲸"],[339,"泥泥鳅"],[340,"鲶鱼王"],[341,"龙虾小兵"],[342,"铁螯龙虾"],[349,"丑丑鱼"],[363,"海豹球"],[364,"海魔狮"],[366,"珍珠贝"],[367,"猎斑鱼"],[368,"樱花鱼"],[370,"爱心鱼"],[400,"大尾狸"],[418,"泳圈鼬"],[419,"浮潜鼬"],[422,"无壳海兔"],[423,"海兔兽"],[456,"荧光鱼"],[457,"霓虹鱼"],[515,"冷水猴"],[516,"冷水猿"],[535,"圆蝌蚪"],[536,"蓝蟾蜍"],[592,"轻飘飘"],[593,"胖嘟嘟"],[688,"龟脚脚"],[690,"垃垃藻"],[692,"铁臂枪虾"],[693,"钢炮臂虾"]],"shinyelectric":[[25,"皮卡丘"],[26,"雷丘"],[81,"小磁怪"],[82,"三合一磁怪"],[100,"霹雳电球"],[101,"顽皮雷弹"],[170,"灯笼鱼"],[171,"电灯怪"],[172,"皮丘"],[179,"咩利羊"],[180,"茸茸羊"],[309,"落雷兽"],[311,"正电拍拍"],[312,"負电拍拍"],[403,"小猫怪"],[404,"勒克猫"],[417,"帕奇利兹"],[522,"斑斑马"],[523,"雷电斑马"],[595,"电电虫"],[596,"电蜘蛛"],[602,"麻麻小鱼"],[603,"麻麻鳗"],[618,"泥巴鱼"],[694,"伞电蜥"],[695,"光电伞蜥"],[702,"咚咚鼠"]],"shinybug":[[10,"绿毛虫"],[11,"铁甲蛹"],[13,"独角虫"],[14,"铁壳蛹"],[46,"派拉斯"],[47,"派拉斯特"],[48,"毛球"],[49,"摩鲁蛾"],[165,"芭瓢虫"],[166,"安瓢虫"],[167,"圆丝蛛"],[168,"阿利多斯"],[193,"蜻蜻蜓"],[204,"榛果球"],[205,"佛烈托斯"],[265,"刺尾虫"],[266,"甲壳茧"],[268,"盾甲茧"],[283,"溜溜糖球"],[284,"雨翅蛾"],[290,"土居忍士"],[291,"铁面忍者"],[313,"电萤虫"],[314,"甜甜萤"],[401,"圆法师"],[451,"钳尾蝎"],[540,"虫宝包"],[541,"宝包茧"],[543,"百足蜈蚣"],[544,"车轮球"],[557,"石居蟹"],[558,"岩殿居蟹"],[588,"盖盖虫"],[589,"骑士蜗牛"],[595,"电电虫"],[596,"电蜘蛛"],[616,"小嘴蜗"],[617,"敏捷虫"],[632,"铁蚁"],[664,"粉蝶虫"],[665,"粉蝶蛹"]],"shinyflying":[[16,"波波"],[17,"比比鸟"],[21,"烈雀"],[22,"大嘴雀"],[41,"超音蝠"],[42,"大嘴蝠"],[84,"嘟嘟"],[163,"咕咕"],[164,"猫头夜鹰"],[165,"芭瓢虫"],[166,"安瓢虫"],[176,"波克基古"],[177,"天然雀"],[178,"天然鸟"],[187,"毽子草"],[188,"毽子花"],[193,"蜻蜻蜓"],[207,"天蝎"],[276,"傲骨燕"],[278,"长翅鸥"],[284,"雨翅蛾"],[291,"铁面忍者"],[333,"青绵鸟"],[357,"热带龙"],[396,"姆克儿"],[397,"姆克鸟"],[425,"飘飘球"],[426,"随风球"],[519,"豆豆鸽"],[520,"咕咕鸽"],[527,"滚滚蝙蝠"],[627,"毛头小鹰"],[628,"勇士雄鹰"],[629,"秃鹰丫头"],[630,"秃鹰娜"],[661,"小箭雀"],[662,"火箭雀"],[701,"摔角鹰人"],[714,"嗡蝠"]],"shinyrock":[[74,"小拳石"],[75,"隆隆石"],[111,"独角犀牛"],[112,"钻角犀兽"],[185,"树才怪"],[219,"熔岩蜗牛"],[222,"太阳珊瑚"],[299,"朝北鼻"],[304,"可可多拉"],[305,"可多拉"],[438,"盆才怪"],[524,"石丸子"],[525,"地幔岩"],[557,"石居蟹"],[558,"岩殿居蟹"],[688,"龟脚脚"],[703,"小碎钻"]],"shinypoison":[[13,"独角虫"],[14,"铁壳蛹"],[23,"阿柏蛇"],[24,"阿柏怪"],[29,"尼多兰"],[30,"尼多娜"],[32,"尼多朗"],[33,"尼多力诺"],[41,"超音蝠"],[42,"大嘴蝠"],[43,"走路草"],[44,"臭臭花"],[48,"毛球"],[49,"摩鲁蛾"],[69,"喇叭芽"],[70,"口呆花"],[72,"玛瑙水母"],[88,"臭泥"],[92,"鬼斯"],[93,"鬼斯通"],[109,"瓦斯弹"],[110,"双弹瓦斯"],[167,"圆丝蛛"],[168,"阿利多斯"],[315,"毒蔷薇"],[316,"溶食兽"],[317,"吞食兽"],[336,"饭匙蛇"],[406,"含羞苞"],[434,"臭鼬噗"],[435,"坦克臭鼬"],[451,"钳尾蝎"],[453,"不良蛙"],[454,"毒骷蛙"],[543,"百足蜈蚣"],[544,"车轮球"],[568,"破破袋"],[569,"灰尘山"],[590,"哎呀球菇"],[591,"败露球菇"],[690,"垃垃藻"],[691,"毒藻龙"]],"shinyground":[[27,"穿山鼠"],[28,"穿山王"],[50,"地鼠"],[51,"三地鼠"],[74,"小拳石"],[75,"隆隆石"],[104,"卡拉卡拉"],[105,"嘎啦嘎啦"],[111,"独角犀牛"],[112,"钻角犀兽"],[194,"乌波"],[195,"沼王"],[207,"天蝎"],[220,"小山猪"],[221,"长毛猪"],[231,"小小象"],[290,"土居忍士"],[322,"呆火驼"],[323,"喷火驼"],[328,"大颚蚁"],[329,"超音波幼虫"],[339,"泥泥鳅"],[340,"鲶鱼王"],[343,"天秤偶"],[423,"海兔兽"],[449,"沙河马"],[530,"龙头地鼠"],[536,"蓝蟾蜍"],[551,"黑眼鳄"],[552,"混混鳄"],[618,"泥巴鱼"],[622,"泥偶小人"],[623,"泥偶巨人"],[660,"掘地兔"]],"shinyice":[[87,"白海狮"],[215,"狃拉"],[220,"小山猪"],[221,"长毛猪"],[361,"雪童子"],[362,"冰鬼护"],[363,"海豹球"],[364,"海魔狮"],[459,"雪笠怪"],[460,"暴雪王"],[478,"雪妖女"],[582,"迷你冰"],[583,"多多冰"],[613,"喷嚏熊"],[614,"冻原熊"],[712,"冰宝"],[713,"冰岩怪"]],"shinyfighting":[[56,"猴怪"],[57,"火暴猴"],[66,"腕力"],[67,"豪力"],[236,"无畏小子"],[286,"斗笠菇"],[296,"幕下力士"],[297,"铁掌力士"],[307,"玛沙那"],[308,"恰雷姆"],[447,"利欧路"],[453,"不良蛙"],[454,"毒骷蛙"],[532,"搬运小匠"],[533,"铁骨土人"],[559,"滑滑小子"],[560,"头巾混混"],[619,"功夫鼬"],[674,"顽皮熊猫"],[675,"霸道熊猫"],[701,"摔角鹰人"]],"shinypsychic":[[63,"凯西"],[64,"勇基拉"],[79,"呆呆兽"],[80,"呆壳兽"],[96,"催眠貘"],[97,"引梦貘人"],[102,"蛋蛋"],[177,"天然雀"],[178,"天然鸟"],[199,"呆呆王"],[201,"未知图腾 A"],[203,"麒麟奇"],[280,"拉鲁拉丝"],[281,"奇鲁莉安"],[307,"玛沙那"],[308,"恰雷姆"],[325,"跳跳猪"],[326,"噗噗猪"],[343,"天秤偶"],[360,"小果然"],[433,"铃铛响"],[436,"铜镜怪"],[439,"魔尼尼"],[517,"食梦梦"],[518,"梦梦蚀"],[527,"滚滚蝙蝠"],[574,"哥德宝宝"],[575,"哥德小童"],[576,"哥德小姐"],[577,"单卵细胞球"],[578,"双卵细胞球"],[579,"人造细胞卵"],[605,"小灰怪"],[606,"大宇怪"],[677,"妙喵"],[678,"超能妙喵"],[686,"好啦鱿"],[687,"乌贼王"]],"shinyghost":[[92,"鬼斯"],[93,"鬼斯通"],[353,"怨影娃娃"],[355,"夜巡灵"],[356,"彷徨夜灵"],[425,"飘飘球"],[426,"随风球"],[478,"雪妖女"],[562,"哭哭面具"],[563,"迭失棺"],[592,"轻飘飘"],[593,"胖嘟嘟"],[607,"烛光灵"],[608,"灯火幽灵"],[622,"泥偶小人"],[623,"泥偶巨人"],[679,"独剑鞘"],[680,"双剑鞘"],[708,"小木灵"],[709,"朽木妖"],[710,"南瓜精"],[711,"南瓜怪人"]],"shinydragon":[[329,"超音波幼虫"],[691,"毒藻龙"],[714,"嗡蝠"]],"shinydark":[[215,"狃拉"],[228,"戴鲁比"],[261,"土狼犬"],[262,"大狼犬"],[274,"长鼻叶"],[318,"利牙鱼"],[319,"巨牙鲨"],[332,"梦歌仙人掌"],[342,"铁螯龙虾"],[434,"臭鼬噗"],[435,"坦克臭鼬"],[509,"扒手猫"],[510,"酷豹"],[551,"黑眼鳄"],[552,"混混鳄"],[559,"滑滑小子"],[560,"头巾混混"],[570,"索罗亚"],[624,"驹刀小兵"],[629,"秃鹰丫头"],[630,"秃鹰娜"],[675,"霸道熊猫"],[686,"好啦鱿"],[687,"乌贼王"]],"shinysteel":[[81,"小磁怪"],[82,"三合一磁怪"],[205,"佛烈托斯"],[304,"可可多拉"],[305,"可多拉"],[436,"铜镜怪"],[530,"龙头地鼠"],[589,"骑士蜗牛"],[597,"种子铁球"],[598,"坚果哑铃"],[599,"齿轮儿"],[600,"齿轮组"],[624,"驹刀小兵"],[632,"铁蚁"],[679,"独剑鞘"],[680,"双剑鞘"]],"shinyfairy":[[35,"皮皮"],[39,"胖丁"],[40,"胖可丁"],[173,"皮宝宝"],[174,"宝宝丁"],[175,"波克比"],[176,"波克基古"],[183,"玛力露"],[184,"玛力露丽"],[209,"布鲁"],[210,"布鲁皇"],[280,"拉鲁拉丝"],[281,"奇鲁莉安"],[298,"露力丽"],[439,"魔尼尼"],[546,"木棉球"],[547,"风妖精"],[669,"花蓓蓓"],[670,"花叶蒂"],[682,"粉香香"],[683,"芳香精"],[684,"绵绵泡芙"],[685,"胖甜妮"],[702,"咚咚鼠"],[703,"小碎钻"]],"fete15normal":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15grass":[[1,"妙蛙种子"],[152,"菊草叶"],[252,"木守宫"],[387,"草苗龟"],[495,"藤藤蛇"]],"fete15fire":[[4,"小火龙"],[155,"火球鼠"],[255,"火稚鸡"],[390,"小火焰猴"],[498,"暖暖猪"]],"fete15water":[[7,"杰尼龟"],[158,"小锯鳄"],[258,"水跃鱼"],[393,"波加曼"],[501,"水水獭"]],"fete15electric":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15bug":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15flying":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15rock":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15poison":[[1,"妙蛙种子"]],"fete15ground":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15ice":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15fighting":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15psychic":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15ghost":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15dragon":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15dark":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15steel":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]],"fete15fairy":[[1,"妙蛙种子"],[4,"小火龙"],[7,"杰尼龟"],[152,"菊草叶"],[155,"火球鼠"],[158,"小锯鳄"],[252,"木守宫"],[255,"火稚鸡"],[258,"水跃鱼"],[387,"草苗龟"],[390,"小火焰猴"],[393,"波加曼"],[495,"藤藤蛇"],[498,"暖暖猪"],[501,"水水獭"]]},"mega":[["71501:71501","超级超梦X","mega_zone"],["71502:71502","超级超梦Y","mega_zone"],["73801:73801","超级拉帝亚斯","mega_zone"],["73811:73811","超级拉帝欧斯","mega_zone"],["73841:73841","超级烈空坐","mega_zone"],["77191:77191","超级蒂安希","mega_zone"],["73821:73821","原始盖欧卡","mega_zone"],["73831:73831","原始固拉多","mega_zone"],["slowbronite:70801","超级呆壳兽 · 粉红徽章","mega_chapter"],["gyaradosite:71301","超级暴鲤龙 · 愤怒之湖","mega_chapter"],["absolite:73591","超级阿勃梭鲁 · 羽毛徽章","mega_chapter"],["abomasite:74601","超级暴雪王 · 冰河徽章","mega_chapter"],["pidgeotite:70181","超级大比鸟 · 灰色徽章","mega_chapter"],["manectite:73101","超级雷电兽 · 发电徽章","mega_chapter"],["altarianite:73341","超级七夕青鸟 · 烟囱山","mega_chapter"],["glalitite:73621","超级冰鬼护 · 送神山","mega_chapter"],["sharpedonite:73191","超级巨牙鲨 · 心灵徽章","mega_chapter"],["lucarionite:74481","超级路卡利欧 · 植物徽章","mega_chapter"]]};
   const labels=['一般','草','火','水','电','虫','飞行','岩石','毒','地面','冰','格斗','超能力','幽灵','龙','恶','钢','妖精'];
+  if(mode==='candy'){
+   const header=document.querySelector('#evt-pick.open #evt-pick-head')||document.querySelector('#evt-pick-head');
+   const aliases={超能:'psychic',普通:'normal',一般:'normal',飞:'flying',岩:'rock',鬼:'ghost'};
+   labels.forEach((n,i)=>aliases[n]=info.types[i]);
+   const clean=x=>String(x||'').trim().toLowerCase().replace(/[：: ]/g,'').replace(/系$/,'');
+   const lookup=x=>info.types.includes(clean(x))?clean(x):Object.hasOwn(aliases,clean(x))?aliases[clean(x)]:null;
+   const raw=(header?.innerText||header?.textContent||title).replace(/\s+/g,'');
+   const after=raw.split(/今日属性[：:]?/)[1]||'';
+   const key=Object.keys(aliases).sort((a,b)=>b.length-a.length).find(k=>after.startsWith(k));
+   const meta=header?.querySelector('.evt-meta');
+   const values=new Set(Array.from((meta||header)?.querySelectorAll('[data-type]')||[],b=>lookup(b.dataset.type)||lookup(b.textContent)).filter(Boolean));
+   const candyType=key?aliases[key]:values.size===1?[...values][0]:lookup(meta?.textContent?.replace('今日属性',''));
+   if(!candyType){notice('未读取到今日糖果属性，请等活动页加载完成再模拟');return null}
+   return {candyType}
+  }
   const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text||'';return n};
   const dialog=el('dialog'),form=el('form'),fields=el('div');
   dialog.style.cssText='color:#edf6ff;background:#132638;padding:18px;border:1px solid #45849c;border-radius:14px;max-width:94vw;max-height:85vh;font:15px/1.6 system-ui';
@@ -2678,11 +2695,7 @@ function mountPastedParty(){
    const boss=select('首领',[]);
    sub.onchange=type.onchange=()=>{const list=info.raid[sub.value+type.value];boss.replaceChildren(new Option('请选择首领',''));for(const [id,n] of list)boss.add(new Option(n,id));boss.value=String(match(list)||'');boss.required=true};
    type.onchange();read=()=>({raidSubMode:sub.value,raidType:type.value,raidBossId:+boss.value})
-  }else{
-   const type=select('糖果属性',[['','请选择属性'],...types],types.find(x=>title.includes(x[1]+'系'))?.[0]||'');type.required=true;
-   form.append(el('p','攻略站按今日固定阵容，从 1 层开始模拟。'));
 
-   read=()=>({candyType:type.value})
   }
   const go=el('button','开始高速模拟'),cancel=el('button','取消');cancel.type='button';
   for(const b of [go,cancel]){b.style.cssText='padding:8px 12px;background:#16665f;color:white;border-radius:8px;margin:6px';form.append(b)}
@@ -2787,7 +2800,16 @@ function mountPastedParty(){
    scores.push('识别好友 '+loans.length+' 只 · 每队最多 1 只');
 
 
-   const invalidParty=rows=>rows.length!==cap||rows.some(r=>!r.mon||r.diff)||rows.filter(r=>r.mon.borrowed).length>1||rows.filter(r=>species(r.id).mega).length>1||rows.some((x,j)=>rows.slice(0,j).some(y=>!fixedTeamCompatible(x.mon,y.mon,mode==='legend_elite'||mode==='league_elite')));
+   function partyIssue(rows){
+    if(rows.length!==cap)return {why:'人数 '+rows.length+'/'+cap};
+    for(const [i,r] of rows.entries()){
+     const id=r.id,prev=rows.slice(0,i);
+     if(!r.mon||r.diff)return {id,why:'#'+id+' '+(r.shiny?'异色':'普通')+' Lv.'+r.level+' '+r.rank+'阶未匹配'};
+     const other=prev.find(x=>x.mon.borrowed&&r.mon.borrowed||species(x.id)?.mega&&species(id)?.mega||!fixedTeamCompatible(x.mon,r.mon,mode==='legend_elite'||mode==='league_elite'));
+     if(other)return {id:r.mon.borrowed?other.id:id,why:'#'+other.id+' 与 #'+id+' 不能同队'};
+    }
+   }
+   const invalidParty=rows=>!!partyIssue(rows);
    let head='',best=null;
    const check=()=>same()&&(evt?picker.snap():ids(false)).join()===before.join();
    const computeStart=startedAt,bonuses=dexBonuses(save.dex);
@@ -2805,7 +2827,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.15",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.16",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -2917,8 +2939,19 @@ function mountPastedParty(){
     }
 
 
-    if(invalidParty(rows)){
-     scores.push(label+' · 练度或出战规则不匹配，跳过');continue
+    let issue=partyIssue(rows),remaining=mons;
+    for(let attempt=1;issue&&issue.id&&direct&&!pick&&attempt<=3;attempt++){
+     const reduced=remaining.filter(m=>+m.id!==issue.id);
+     if(reduced.length<cap||reduced.length===remaining.length||loan&&!reduced.includes(loan))break;
+     remaining=reduced;
+     ui.msg.textContent=issue.why+' · 自动重算 '+attempt+'/3';
+     const retry=(await accelerate([makeJob(remaining)]))?.[0];
+     if(!retry)break;
+     res=retry;head=res.head;rows=matchPastedParty(res.rows,remaining);issue=partyIssue(rows)
+    }
+    if(issue){
+     scores.push(label+' · '+issue.why);continue
+
     }
     const note=floors?'推进 '+res.score+'F':'胜率 '+res.score+'%';
     scores.push(label+' · '+note+(rows.some(r=>r.mon.borrowed)?'（好友入队）':loan?'（网站未选好友）':''));if(loan&&!rows.some(r=>r.mon.borrowed))continue;
@@ -3009,7 +3042,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.15 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.16 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3827,7 +3860,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.15 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.16 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -4091,7 +4124,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.15";
+  const VERSION = "0.22.16";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
