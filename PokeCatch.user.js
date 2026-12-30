@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.22.16
+// @version      0.22.17
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -1141,7 +1141,7 @@ function guideInput(p,j){
  const hour=new Date().getHours();
  const night=[488,491,484,644,64801,717,492].includes(target.id)||(![483,643,648,716,49201].includes(target.id)&&(hour>=18||hour<6));
  if(['underground','candy'].includes(p.mode)){
-  const quality=j.screenOnly||j.loanTrial?'quick':p.prefs.guideQuality||'standard';
+  const quality=p.mode==='candy'&&p.prefs.candyFast||j.screenOnly||j.loanTrial?'quick':(p.mode==='candy'?p.prefs.candyDepth:p.prefs.guideQuality)||'standard';
   return {revision:crypto.randomUUID(),mode:p.mode,box:compactGuideBox(p.guideMeta,pool),target,night,quality,context:{simulation:true,linkTo:null,useLoans:false}}
  }
  return {revision:crypto.randomUUID(),box:compactGuideBox(p.guideMeta,pool),mode:'elite',target,night,
@@ -1314,6 +1314,18 @@ function guideTab(){
     stage=prefix+'正在计算';post();
     let prev=Date.now();
     const groups=p.shortlists?.[i];
+    if(groups&&input.mode==='candy'){
+     const ids=groups[0];
+     const sub={...input,revision:crypto.randomUUID(),quality:'quick',box:{...input.box,mons:ids.map(k=>input.box.mons[k])}};
+     stage=prefix+'糖果极速复算 · '+ids.length+' 只候选';post();
+     const report=await client(sub,()=>{});
+     if(['partial','complete'].includes(report?.status)&&report.recommendation?.order?.length===6){
+      const result=guideResult(sub,report,p);
+      batch.push({...result,rows:result.rows.map(m=>({...m,index:ids[m.index]})),summary:'糖果极速 · '+input.box.mons.length+' 选 '+ids.length+' · '+result.summary});
+      continue
+     }
+     stage=prefix+'极速候选无解，恢复全量搜索';post()
+    }
     if(groups&&input.mode==='underground'){
      const fast=await fastCaves(input,p,groups,(sub,k)=>{
       stage=prefix+'极速复算 '+(k+1)+'/'+groups.length+' · '+sub.target.themes[0];post();
@@ -1993,7 +2005,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.16';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.22.17';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2320,7 +2332,7 @@ function mountPastedParty(){
  }
  function simPrefs(){
   const runs=Number(GM_getValue('pca.simRuns',200));
-  return {ugFast:GM_getValue("pca.ugFast",true),guideQuality:GM_getValue('pca.guideQuality','standard'),goal:GM_getValue('pca.goal','standard')==='quick'?'quick':'standard',runs:[100,200,400,800].includes(runs)?runs:200,search:GM_getValue('pca.simSearch','standard')==='deep'?'deep':'standard'}
+  return {candyDepth:GM_getValue('pca.candyDepth','fast'),candyFast:GM_getValue('pca.candyDepth','fast')==='fast',ugFast:GM_getValue("pca.ugFast",true),guideQuality:GM_getValue('pca.guideQuality','standard'),goal:GM_getValue('pca.goal','standard')==='quick'?'quick':'standard',runs:[100,200,400,800].includes(runs)?runs:200,search:GM_getValue('pca.simSearch','standard')==='deep'?'deep':'standard'}
  }
  let gridMemo=null;
  function getInlineSheet(reuse){
@@ -2467,7 +2479,7 @@ function mountPastedParty(){
   async function sendRun(p,full){
    checkAbort(signal);
    const {text,...rest}=p;
-   if(p.mode==='underground'&&prefs.ugFast){
+   if((p.mode==='underground'&&prefs.ugFast)||(p.mode==='candy'&&prefs.candyFast)){
     rest.shortlists=(p.engineJobs||[p]).map(j=>{try{return ugShortlist(p,j)}catch{return null}})
    }
    const result=await new Promise((resolve,reject)=>{
@@ -2639,7 +2651,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.22.16 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.22.17 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -2827,7 +2839,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.22.16",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.22.17",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -3042,7 +3054,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.22.16 应用失败 · '+e.message;
+     gridMemo=null;status='0.22.17 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -3109,7 +3121,9 @@ function mountPastedParty(){
    }
    if(!['underground','candy'].includes(simTarget(evt)[0]))
     simSelect('配队目标 · 标准优先胜率，速杀在最高胜率下浮 5 个百分点内优先每胜回合少的队伍','pca.goal',[['standard','标准'],['quick','速杀']],settings.goal);
-   if(evt&&useGuide({mode:simTarget(evt)[0]}))simSelect('攻略站搜索深度与最终评测场次','pca.guideQuality',[['quick','快速 100 场'],['standard','标准 1000 场'],['deep','深度 10000 场']],settings.guideQuality);
+   if(evt&&simTarget(true)[0]==='candy'){
+    simSelect('极速按今日属性预选最多 8 只，可能漏掉更优组合。完整搜索使用全部候选。','pca.candyDepth',[['fast','极速 · 100 场'],['quick','全量 · 100 场'],['standard','全量 · 1000 场'],['deep','全量 · 10000 场']],GM_getValue('pca.candyDepth','fast'));
+   }else if(evt&&useGuide({mode:simTarget(evt)[0]}))simSelect('攻略站搜索深度与最终评测场次','pca.guideQuality',[['quick','快速 100 场'],['standard','标准 1000 场'],['deep','深度 10000 场']],settings.guideQuality);
    else{
    simSelect('模拟场次','pca.simRuns',[100,200,400,800].map(n=>[n,n+' 场']),settings.runs);
    simSelect('自动配队搜索深度','pca.simSearch',[['standard','标准搜索'],['deep','深度搜索']],settings.search);
@@ -3214,7 +3228,24 @@ const ugTypes='normal fire water grass electric ice fighting poison ground flyin
 for(const [name,types] of Object.entries({lush:'grass bug fairy',industrial:'electric steel poison',frozen:'ice water flying',ossuary:'ghost ground rock',hideout:'fighting dark normal',meteor:'dragon fire psychic'})){
  const k=themes[name]='@'+name;table[k]=[name,types];solo[k]={};picks[k]=[name,0,[],[],[]]
 }
+for(const type of ugTypes){
+ const key='@candy-'+type;
+ table[key]=[type,type];solo[key]={};picks[key]=[type,0,[],[],[]]
+}
+function candyShortlist(pool,type){
+ if(!ugTypes.includes(type))return null;
+ const ranked=rate(pool,'@candy-'+type).sort((a,b)=>b.score-a.score);
+ const index=new Map(pool.map((m,i)=>[m.uid,i])),team=[];
+ for(const x of ranked){
+  const i=index.get(x.uid);
+  if(i==null||team.some(y=>x.mg&&y.mg||!fixedTeamCompatible(pool[i],pool[y.i],false)))continue;
+  team.push({i,mg:x.mg});
+  if(team.length===8)break
+ }
+ return team.length>=6?[team.map(x=>x.i)]:null
+}
 ugShortlist=(p,j)=>{
+ if(p.mode==='candy')return candyShortlist(onlinePool(expandBox(p.text,j),j.size,p.bonuses,6),p.cfg.candyType);
  if(j.loanTrial)return null;
  const pool=onlinePool(expandBox(p.text,j),j.size,p.bonuses,3);
  const target=guideTarget(p,j),used=new Set();
@@ -3860,7 +3891,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.16 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.22.17 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -4124,7 +4155,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.22.16";
+  const VERSION = "0.22.17";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
