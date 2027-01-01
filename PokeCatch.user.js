@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeCatch Assistant / 全图鉴与推图助手
 // @namespace    local.pokecatch.assistant
-// @version      0.23.1
+// @version      0.23.2
 // @description  Bilingual story, Pokédex, roaming, team and berry automation / 中英双语推图、图鉴、神兽、队伍和果子自动化。
 // @updateURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.meta.js
 // @downloadURL  https://guaguacc.github.io/pokecatch-download/PokeCatch.user.js
@@ -1453,7 +1453,7 @@ function bossAllowed(m,mode,cfg={}){
  if(mode!=='realtime_boss'&&foe!==493)return true;
  return +m.id!==493&&+species(m.id)?.u!==493&&!/阿尔宙斯|Arceus/i.test(species(m.id)?.n||'')
 }
-function simAllowed(m){return m!=null&&+m.id!==289&&+species(m.id)?.u!==289}
+function simAllowed(m){return m!=null&&+m.id!==289}
 function exportBox(mons,exact=false){
  mons=mons.filter(simAllowed);
  const stats=new Map([['atk','攻击'],['def','防御'],['spa','特攻'],['spd','特防'],['spe','速度']]);
@@ -2063,7 +2063,7 @@ if(candy){const day=q('#evt-pick-head .evt-meta [data-type]')?.dataset.type,idx=
 if((world||bloc)&&!found)msg.textContent='请输入本期 Boss 名称或编号再推荐';
 const pc=q('#evt-pc'),lv=Number(q('#evt-pick-head .evt-lv')?.textContent.match(/\d+/)?.[0])||100,count=slots().length,elite=!!q('#evt-pick-head .evt-legends');const roman=(title.match(/(?:精英|Elite)\s*(IV|III|II|I|V|[1-5])/i)||[])[1]?.toUpperCase();
 const tier=Number(roman)||['','I','II','III','IV','V'].indexOf(roman);
-if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.23.1';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
+if(elite&&!candy){mode.prepend(new Option('攻略优先','攻略优先',true,true));mode.value='攻略优先';bar.querySelector('b').textContent='精英配队 · 0.23.2';msg.textContent='按当前阶级匹配攻略，缺位用模拟补齐';}const skip=new Set(),again=document.createElement('button');
 again.textContent='换一队';again.style.cssText=run.style.cssText;
 if(elite&&!candy)run.after(again);
 again.onclick=()=>{if(busy)return;skip.add(JSON.stringify(chosen.length?chosen:team()));skip.add(JSON.stringify(team()));action('rank')};
@@ -2169,13 +2169,16 @@ function nextRoad(s,salt){
  return hits
 }
 function roadSalt(src){
- const m=src.match(/\[(\d{1,5}),(\d{1,5}),(\d{1,5}),(\d{1,5})\];function \w+\(\w+\)\{let \w+=1779033703\^/);
- if(!m||!src.includes('fixedRoll("wild",')||!src.includes('SHINY_RATE:1/2048')||!src.includes('.wildN++')||!src.includes('1597334677')||!src.includes('3144134277'))return null;
+ const compact=src.replace(/\s+/g,'');
+ const m=compact.match(/\[(\d{1,5}),(\d{1,5}),(\d{1,5}),(\d{1,5})\](?=.{0,90}1779033703\^)/);
+ if(!m||!/[.]fixedRoll\(["']wild["'],/.test(compact)||!compact.includes('SHINY_RATE:1/2048')||!compact.includes('.wildN++'))return null;
+ const part=compact.slice(m.index,m.index+1050);
+ if(!['3144134277','2654435761','1597334677','2246822507','3266489909','9007199254740992','trainer?.since','trainer?.id'].every(x=>part.includes(x)))return null;
  return m.slice(1).map(Number)
 }
 function mountRoad(page){
  const card=document.createElement('section');
- card.className='pca-card';
+ card.className='pca-card';card.id='pca-road-count';
  card.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><strong>✦ 下一只路闪</strong><button type="button" class="pca-btn">刷新预测</button></div><strong style="display:block;color:#89e3d7;font-size:17px;margin:8px 0"></strong><div style="white-space:pre-line;line-height:1.75"></div><small>从下一只普通野怪算第 1 只，不含当前已生成的对手。预测出现，不保证抓获。活动、游走和传说区域不计。增益须在目标出现时生效。</small>';
  page.prepend(card);
  const btn=card.querySelector('button'),headline=card.querySelectorAll('strong')[1],body=card.querySelectorAll('div')[1];
@@ -2187,109 +2190,39 @@ function mountRoad(page){
     const res=await fetch(url,{cache:'force-cache',mode:'same-origin',signal:AbortSignal.timeout(4500)});
     if(!res.ok)continue;
     const src=await res.text();
-    if(!src.includes('wildN'))continue;
+    if(!src.includes('wildN')||!src.includes('fixedRoll'))continue;
     salt=roadSalt(src);checked=true;break
    }catch{}
   }
  }
  function draw(){
   try{
-   if(checked&&!salt)throw Error('游戏版本的野怪规则无法识别，已暂停预测');
+   if(!salt)throw Error(checked?'当前游戏的路闪规则未识别，请反馈游戏版本':'未读取到游戏参数，请刷新预测');
    const s=readSave(),key=JSON.stringify([s.trainer?.id,s.trainer?.since,s.wildN,salt]);
-   if(last!==key){cached=nextRoad(s,salt||[24348,41597,15337,49222]);last=key}
+   if(last!==key){cached=nextRoad(s,salt);last=key}
    const region=currentRegion(s),i=shinyRegions.indexOf(region==='kanto2'?'johto':region),ends=[151,251,386,493,649,721];
    const dex=new Set(Object.keys(s.dex).filter(k=>s.dex[k]).map(k=>+(species(k)?.u||k)));
    let full=i>=0;for(let j=(ends[i-1]||0)+1;j<=ends[i];j++)if(!dex.has(j)){full=false;break}
    const buff=activeBuffAt(s,'shiny',Date.now()),berry=buff?.key==='starf-berry'&&!(buff.side==='from'&&s.link?.side==='to');
    const idx=Number(full)+Number(berry),first=cached[idx][0];
-   headline.textContent=(salt?'预测':'旧版推算')+' · '+(first?'接下来第 '+first+' 只出闪':'10 万只内未找到');
+   headline.textContent=first?(first===1?'下一只就是路闪！':'第 '+first+' 只出闪 · 前面还有 '+(first-1)+' 只'):'10 万只内未找到';
    body.textContent='当前计数 '+s.wildN+' · 地区图鉴 '+(full?'已满':'未满')+' · 异色果 '+(berry?'生效中':'未生效')+'\n'+
     cached.map((xs,k)=>(k===idx?'▶ ':'　 ')+['普通','双倍','四倍'][k]+'　'+xs.map(n=>'第 '+n+' 只').join(' / ')).join('\n')+'\n'+
-    (salt?'已匹配页面计数与参数，未实测':'未匹配当前脚本，按 0.6.332 推算，可能不准')
+    ('按当前加成计算 · '+(first?'目标计数 '+(s.wildN+first-1):'请稍后刷新'))
   }catch(e){headline.textContent='无法预测';body.textContent=e.message}
  }
- btn.onclick=async()=>{if(btn.disabled)return;btn.disabled=true;try{if(!salt)await check();draw()}finally{btn.disabled=false}};
+ btn.onclick=async()=>{if(btn.disabled)return;btn.disabled=true;try{if(!salt){headline.textContent="正在读取游戏参数…";await check()}draw()}finally{btn.disabled=false}};
  let timer;
  function sync(){
   clearInterval(timer);
   if(!card.isConnected||!card.getClientRects().length)return;
   btn.click();
-  timer=setInterval(()=>{if(!card.isConnected||!card.getClientRects().length)clearInterval(timer);else if(!document.hidden)draw()},3000)
+  timer=setInterval(()=>{if(!card.isConnected||!card.getClientRects().length)clearInterval(timer);else if(salt&&!document.hidden)draw()},1500)
  }
  const ob=new IntersectionObserver(entries=>{if(entries[0].isIntersecting)sync();else clearInterval(timer)});
  ob.observe(card);
  
 }
-
-function wildOdds(share,shine,catchP,n){
- const p=share*shine*catchP;
- return {p,total:-Math.expm1(n*Math.log1p(-p)),mean:1/p}
-}
-function mountOdds(page){
- const root=document.createElement('details');
- root.className='pca-card';
- root.innerHTML=`<summary style="cursor:pointer;color:#89e3d7;font-weight:700">✦ 路边异色概率 · 按道路查询</summary>
- <div style="display:grid;grid-template-columns:2fr 1fr auto;gap:6px;margin:10px 0">
- <input aria-label="宝可梦" placeholder="名称 / 编号，留空看本章" style="min-width:0">
- <input aria-label="遭遇数" title="独立野怪遭遇数" style="min-width:0" type="number" value="1000" min="1" max="10000000">
- <button type="button" class="pca-btn primary">查询</button></div>
- <div style="white-space:pre-line;line-height:1.7"></div>
- <div style="max-height:32vh;overflow:auto"></div>
- <small>按本地 0.6.332 规则估算。假设每次均击败并投球、有空位，当前天气和增益不变。特殊遭遇、形态替换、保底与重复回放不计入。</small>`;
- page.prepend(root);
- const [input,count]=root.querySelectorAll('input'),[bar,info,list]=root.querySelectorAll('div');
- const pct=p=>Number((100*p).toPrecision(4))+'%';
- const rates=[0, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 120, 45, 255, 120, 45, 255, 120, 45, 255, 127, 255, 90, 255, 90, 190, 75, 255, 90, 235, 120, 45, 235, 120, 45, 150, 25, 190, 75, 170, 50, 255, 90, 255, 120, 45, 190, 75, 190, 75, 255, 50, 255, 90, 190, 75, 190, 75, 190, 75, 255, 120, 45, 200, 100, 50, 180, 90, 45, 255, 120, 45, 190, 60, 255, 120, 45, 190, 60, 190, 75, 190, 60, 45, 190, 45, 190, 75, 190, 75, 190, 60, 190, 90, 45, 45, 190, 75, 225, 60, 190, 60, 90, 45, 190, 75, 45, 45, 45, 190, 60, 120, 60, 30, 45, 45, 225, 75, 225, 60, 225, 60, 45, 45, 45, 45, 45, 45, 45, 255, 45, 45, 35, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 25, 3, 3, 3, 45, 45, 45, 3, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 90, 255, 90, 255, 90, 255, 90, 90, 190, 75, 190, 150, 170, 190, 75, 190, 75, 235, 120, 45, 45, 190, 75, 65, 45, 255, 120, 45, 45, 235, 120, 75, 255, 90, 45, 45, 30, 70, 45, 225, 45, 60, 190, 75, 190, 60, 25, 190, 75, 45, 25, 190, 45, 60, 120, 60, 190, 75, 225, 75, 60, 190, 75, 45, 25, 25, 120, 45, 45, 120, 60, 45, 45, 45, 75, 45, 45, 45, 45, 45, 30, 3, 3, 3, 45, 45, 45, 3, 3, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 127, 255, 90, 255, 120, 45, 120, 45, 255, 120, 45, 255, 120, 45, 200, 45, 190, 45, 235, 120, 45, 200, 75, 255, 90, 255, 120, 45, 255, 120, 45, 190, 120, 45, 180, 200, 150, 255, 255, 60, 45, 45, 180, 90, 45, 180, 90, 120, 45, 200, 200, 150, 150, 150, 225, 75, 225, 60, 125, 60, 255, 150, 90, 255, 60, 255, 255, 120, 45, 190, 60, 255, 45, 90, 90, 45, 45, 190, 75, 205, 155, 255, 90, 45, 45, 45, 45, 255, 60, 45, 200, 225, 45, 190, 90, 200, 45, 30, 125, 190, 75, 255, 120, 45, 255, 60, 60, 25, 225, 45, 45, 45, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 45, 3, 3, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 120, 45, 255, 127, 255, 45, 235, 120, 45, 255, 75, 45, 45, 45, 45, 120, 45, 45, 120, 45, 200, 190, 75, 190, 75, 190, 75, 45, 125, 60, 190, 60, 45, 30, 190, 75, 120, 225, 60, 255, 90, 255, 145, 130, 30, 100, 45, 45, 45, 50, 75, 45, 140, 60, 120, 45, 140, 75, 200, 190, 75, 25, 120, 60, 45, 30, 30, 30, 30, 30, 30, 30, 30, 45, 45, 30, 50, 30, 45, 60, 45, 75, 45, 3, 3, 3, 3, 3, 3, 3, 3, 3, 30, 3, 3, 45, 3, 3, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 255, 255, 120, 45, 255, 90, 190, 75, 190, 75, 190, 75, 190, 75, 255, 120, 45, 190, 75, 255, 120, 45, 190, 45, 120, 60, 255, 180, 90, 45, 255, 120, 45, 45, 45, 255, 120, 45, 255, 120, 45, 190, 75, 190, 75, 25, 180, 90, 45, 120, 60, 255, 190, 75, 180, 90, 45, 190, 90, 45, 45, 45, 45, 190, 60, 75, 45, 255, 60, 200, 100, 50, 200, 100, 50, 190, 45, 255, 120, 45, 190, 75, 200, 200, 75, 190, 75, 190, 60, 75, 190, 75, 255, 90, 130, 60, 30, 190, 60, 30, 255, 90, 190, 90, 45, 75, 60, 45, 120, 60, 25, 200, 75, 75, 180, 45, 45, 190, 90, 120, 45, 45, 190, 60, 190, 60, 90, 90, 45, 45, 45, 45, 15, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 45, 45, 45, 45, 45, 45, 45, 45, 45, 255, 127, 255, 120, 45, 255, 120, 45, 220, 65, 225, 120, 45, 200, 45, 220, 65, 160, 190, 75, 180, 90, 45, 200, 140, 200, 140, 190, 80, 120, 45, 225, 55, 225, 55, 190, 75, 45, 45, 45, 45, 45, 100, 180, 60, 45, 45, 45, 75, 120, 60, 120, 60, 190, 55, 190, 45, 45, 45, 3, 3, 3, 3];
- function query(){
-  list.replaceChildren();
-  try{
-   const s=readSave(),now=Date.now(),raw=input.value.trim(),id=raw?resolveManualTarget(raw):0,n=+count.value;
-   if(raw&&(!id||!species(id)))throw Error('请输入完整中文名或图鉴编号');
-   if(!Number.isInteger(n)||n<1||n>1e7)throw Error('遭遇数请输入 1 到 1000 万的整数');
-   const buff=k=>{const b=activeBuffAt(s,k,now);return b?.side==='from'&&s.link?.side==='to'?null:b?.key};
-   const sm=buff('shiny')==='starf-berry'?2:1,cm=({'golden-razz-berry':1.5,'razz-berry':1.25})[buff('capture')]||1;
-   const ends=[151,251,386,493,649,721],dex=new Set(Object.keys(s.dex).filter(k=>s.dex[k]).map(k=>+(species(k)?.u||k)));
-   const done=ends.map((end,i)=>{for(let j=(ends[i-1]||0)+1;j<=end;j++)if(!dex.has(j))return false;return true});
-   const denom=r=>2048/sm/(done[shinyRegions.indexOf(r==='kanto2'?'johto':r)]?2:1);
-   const rows=[];
-   for(const c of DATA.chapters){
-    if(!c||c.index>s.adv.unlocked||(!id&&c.index!==+s.adv.chapter))continue;
-    const phase=daytimePhaseAt(now,c.day&&!(s.adv.unlocked>c.index));
-    for(const route of c.routes||[]){
-     if(!route.wild)continue;
-     const weather=currentWeatherForRoute(s,c,route,now,phase),weights=routeWeights(route,phase,weather);
-     if(id&&!weights[id])continue;
-     const sum=Object.values(weights).reduce((x,y)=>x+y,0);
-     for(const [key,w] of Object.entries(weights)){
-      if(id&&+key!==id)continue;
-      const sp=species(key),rate=rates[sp?.u||key];
-      if(!rate||!sp||sp.g||sp.m)continue;
-      const share=w/sum,d=denom(c.region),cp=Math.min(.6,rate*.6/255)*cm;
-      rows.push({name:sp.n,where:c.name+' · '+route.name,share,d,cp,...wildOdds(share,1/d,cp,n)})
-     }
-    }
-   }
-   const met=s.stats?.shinyMet,got=s.stats?.shinyGot;
-   info.textContent='本区单只遇闪 1/'+denom(currentRegion(s))+' · 异色果 ×'+sm+' · 捕获 ×'+cm+'\n'+
-    (met!=null?'存档累计遇闪 '+met+' · 抓获 '+(got||0)+'\n':'')+
-    (rows.length?(id?'已解锁道路':'本章普通野怪')+' · 按单次抓到目标异色概率排序':'当前时段没有可估算的普通道路，试试其他目标');
-   const frag=document.createDocumentFragment();
-   for(const x of rows.sort((a,b)=>b.p-a.p)){
-    const el=document.createElement('div'),title=document.createElement('strong');
-    el.style.cssText='border-top:1px solid #ffffff26;padding:8px 0;white-space:pre-line;line-height:1.6';
-    title.style.color='#89e3d7';title.textContent=x.name+' · '+x.where;
-    el.append(title,'\n出现 '+pct(x.share)+' × 遇闪 1/'+x.d+' × 捕获 '+pct(x.cp)+'\n单次 '+pct(x.p)+' · '+n+' 次至少一只 '+pct(x.total)+'\n平均约 '+Math.round(x.mean).toLocaleString()+' 次遭遇');
-    frag.append(el)
-   }
-   list.append(frag)
-  }catch(e){info.textContent=e.message}
- }
- root.ontoggle=()=>{if(root.open)query()};
- bar.querySelector('button').onclick=query;
- bar.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();query()}};
- bar.oninput=()=>{list.replaceChildren();info.textContent='按回车或查询更新结果'};
-}
-
 
 function readyList(save,allowed=null){
  const u=save.under||{},blocked=new Set();
@@ -2852,7 +2785,7 @@ function mountPastedParty(){
    if(equal(actual,keys))return actual;
    if(!allowReorder)throw Error('顺序重试未匹配，实际槽位 '+actual.map(k=>keys.indexOf(k)+1).join('→'));
    return actual
-   }catch(e){throw Error('0.23.1 · '+stage+' · '+e.message)}
+   }catch(e){throw Error('0.23.2 · '+stage+' · '+e.message)}
   }
   return {snap,collect,restore,applyKeys,flip,search,tab}
  }
@@ -3084,7 +3017,7 @@ function mountPastedParty(){
     const text=jobs[0].text;
     try{
      const engineJobs=jobs.map(({size,text:t,screenOnly})=>({size,screenOnly,...boxDelta(text,t)}));
-     const now=Date.now(),key=JSON.stringify(["online-0.23.1",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
+     const now=Date.now(),key=JSON.stringify(["online-0.23.2",mode,cfg,target,bonuses,useGuide({mode})?guideMeta(save):null,simPrefs(),text,engineJobs,new Date(now).toISOString().slice(0,16)]);
      for(const [k,v] of recentDirect)if(now<v.at||now-v.at>60000)recentDirect.delete(k);
      const hit=recentDirect.get(key);
      let r;
@@ -3299,7 +3232,7 @@ function mountPastedParty(){
      wrote=true
     }
     catch(e){
-     gridMemo=null;status='0.23.1 应用失败 · '+e.message;
+     gridMemo=null;status='0.23.2 应用失败 · '+e.message;
      try{if(!same())throw Error();await update(before);status+=' · 已恢复原队'}catch{status+=' · 未能确认完整还原，请检查队伍'}
     }
    }else status='当前队伍已匹配';
@@ -4142,7 +4075,7 @@ function mountAll(){
   if(!root||!root.isConnected||$('#pca-ug-all'))return;
   const bar=document.createElement('div');
   bar.id='pca-ug-all';bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#162438;color:#dbeaff;border-radius:10px;padding:8px 12px;font-size:13px;margin:6px 0;flex:none';
-  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.23.1 · 仅调整未出发队伍</span>';
+  bar.innerHTML='<span style="white-space:pre-line;line-height:1.5">地下配队 0.23.2 · 仅调整未出发队伍</span>';
   const lists=document.createElement('details');lists.hidden=true;
   lists.style.cssText='flex-basis:100%;max-height:28vh;overflow:auto;line-height:1.7';
   const title=document.createElement('summary'),body=document.createElement('div');
@@ -4250,7 +4183,7 @@ manageBerries=manageBuddy=()=>false;pushTick=async()=>{};collectionStoryUnlockPl
 renderPanel=function(...args){Object.assign(settings,{autoBuddy:false,autoPushForCollection:false,prioritizeDailyRaid:false});if(!['collect','diagnostics','push'].includes(settings.activeTab))settings.activeTab='collect';
 const v=panel(...args),p=document.getElementById(PANEL_ID),q=a=>p?.querySelector(a),d=q('#pca-only-list'),page=q('[data-tabpanel="push"]');if(!d||!page||d.dataset.stock)return v;d.dataset.stock='1';
 for(const k of ['training','berries','team'])for(const el of p.querySelectorAll('[data-tab="'+k+'"],[data-tabpanel="'+k+'"]'))el.style.setProperty('display','none','important');
-q('[data-tab="push"]').textContent='路闪 / 缺失';q('.pca-tabs')?.style.setProperty('grid-template-columns','repeat(3,1fr)','important');
+q('[data-tab="push"]').textContent='路闪倒计数 / 缺失';q('.pca-tabs')?.style.setProperty('grid-template-columns','repeat(3,1fr)','important');
 for(const el of [q('[data-setting="autoPushForCollection"]')?.closest('label'),q('#pca-manual-targets')?.closest('.pca-row'),q('#pca-manual-target-preview'),q('.pca-queue-title'),q('#pca-collection-queue')])if(el&&!el.contains(d))el.style.setProperty('display','none','important');
 for(const el of p.querySelectorAll('div,p,small,span'))if(!el.childElementCount&&/推图/.test(el.textContent))el.style.setProperty('display','none','important');
 page.innerHTML='<div class="pca-card"><button type="button" class="pca-btn primary">运行查询</button><p>全部已解锁地区 · 点击检查可捕捉的缺失种类。胜率模拟已排除请假王。</p><div style="max-height:44vh;overflow:auto"></div></div>';
@@ -4259,7 +4192,7 @@ const tokens=()=>box.value.trim().split(/[，、,;；\s]+/).filter(Boolean),ids=
 function row(parent,label,action,fn){const r=document.createElement('div'),b=document.createElement('button');r.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #8884;gap:6px';r.textContent=label;b.type='button';b.className='pca-btn';b.textContent=action;b.onclick=fn;r.append(b);parent.append(r);return b}
 function change(a){box.value=a.join('，');localStorage.setItem('pca.only.v1',box.value);if(!box.disabled)box.oninput();draw()}
 function draw(){box.style.display=box.disabled?'none':'';list.replaceChildren();const snapshot=readSave();const a=tokens(),have=new Set(ids());a.forEach((x,i)=>{const id=resolveManualTarget(x);row(list,(i+1)+' · '+(id?species(id)?.n||x:x)+(id&&snapshot&&stockDone(snapshot,id)?' ✓ 已收集':''),'移除',()=>{if(!box.disabled)change(a.filter((_,j)=>i!==j))}).disabled=box.disabled});for(const b of out.querySelectorAll('button')){b.disabled=have.has(+b.dataset.id);b.textContent=b.disabled?'已加入':'加入名单'}}
-mountOdds(page);mountRoad(page);box.addEventListener('input',draw);new MutationObserver(draw).observe(box,{attributes:true,attributeFilter:['disabled']});draw();
+mountRoad(page);box.addEventListener('input',draw);new MutationObserver(draw).observe(box,{attributes:true,attributeFilter:['disabled']});draw();
 run.onclick=async()=>{if(run.disabled)return;run.disabled=true;out.replaceChildren();try{const s=readSave(),live=activeRoamersFromState(s.roam?.at,ROAMING_LEGENDARIES),all=Object.keys(DATA.species).map(Number).filter(id=>id&&species(id));let n=0;
 for(let i=0;i<all.length;i++){if(i%24===0){note.textContent='查询中 '+i+' / '+all.length;await new Promise(r=>setTimeout(r,0));if(!page.isConnected)return}const id=all[i];if(stockDone(s,id))continue;const plan=ROAMING_LEGENDARIES.includes(id)?live.find(x=>x.id===id):allScope(()=>collectionPlansForSpecies(s,id)[0]);if(!plan)continue;
 const b=row(out,'#'+id+' '+species(id).n+' · '+(plan.special?'传说区域':plan.chapterName||chapter(plan.chapter)?.name||plan.zone||'特殊区域'),'加入名单',()=>{if(ids().includes(id))return;if(runtime.listIds&&!runtime.listIds.includes(id))runtime.listIds.push(id);change([...tokens(),species(id).n])});b.dataset.id=id;n++;b.disabled=true}
@@ -4406,7 +4339,7 @@ renderPanel=function(...args){const v=panel(...args),anchor=document.querySelect
   const SETTINGS_KEY = "pca.settings.v1";
   const SESSION_KEY = "pca.session.v1";
   const PANEL_ID = "pca-panel";
-  const VERSION = "0.23.1";
+  const VERSION = "0.23.2";
   const PROJECT_URL = "https://github.com/stdAri/pokecatch-assistant";
   const ISSUES_URL = `${PROJECT_URL}/issues/new`;
   const COMPATIBLE_APP_BUILDS = new Set([DATA.appBuild, "7acad22262", "021c85dbba", "6e45170313"]);
